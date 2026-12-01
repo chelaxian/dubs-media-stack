@@ -18,6 +18,7 @@ import studio_order
 import watch_settings
 import schedule_settings
 import recovery_settings
+import online_sources
 STATE=rt.state_root()
 CFG=rt.settings()
 ROLE=os.environ.get('SERIES_CONTROL_ROLE','web')
@@ -582,6 +583,10 @@ class Handler(sec.HardenedHandler):
    session=self.session()
    if not session or session['user'] not in sec.CONFIG['owner_ids']:self.send_error(401);return
    self.json_output(recovery_settings.current());return
+  if self.path=='/api/online-sources':
+   session=self.session()
+   if not session or session['user'] not in sec.CONFIG['owner_ids']:self.send_error(401);return
+   self.json_output(online_sources.public());return
   if self.path=='/api/schedule-settings':
    session=self.session()
    if not session or session['user'] not in sec.CONFIG['owner_ids']:self.send_error(401);return
@@ -648,7 +653,7 @@ class Handler(sec.HardenedHandler):
  def do_POST(self):
   if not self.security_context['secure'] and self.client_address[0] not in ('127.0.0.1','::1'):
    self.send_error(403);return
-  if self.path not in ('/login','/preference','/myshows-login','/myshows','/check','/logout','/api/action','/api/notifications/settings','/api/notifications/devices','/api/notifications/revoke','/api/studio-order','/api/watch-settings','/api/schedule-settings','/api/recovery-settings'):self.send_error(404);return
+  if self.path not in ('/login','/preference','/myshows-login','/myshows','/check','/logout','/api/action','/api/notifications/settings','/api/notifications/devices','/api/notifications/revoke','/api/studio-order','/api/watch-settings','/api/schedule-settings','/api/recovery-settings','/api/online-sources'):self.send_error(404);return
   if not self.check_post():return
   try:
    raw=self.rfile.read(int(self.headers['Content-Length']))
@@ -657,12 +662,20 @@ class Handler(sec.HardenedHandler):
    data={k:v[0] for k,v in data.items()}
    fields={'/api/schedule-settings':{'csrf','sync_minutes','upgrade_time','upgrade_interval_hours'},'/api/watch-settings':{'csrf','confirm_watch','delete_watched'},'/api/studio-order':{'csrf','order'},'/login':{'nonce','username','password'},'/preference':{'csrf','series','studio','mode'},'/myshows-login':{'csrf','username','password'},'/myshows':{'csrf','token'},'/check':{'csrf'},'/logout':{'csrf'},'/api/action':{'csrf','op','episode','selection'},'/api/notifications/settings':{'csrf','enabled','types','show_titles'},'/api/notifications/devices':{'csrf','platform'},'/api/notifications/revoke':{'csrf','deviceId'}}
    fields['/api/recovery-settings']={'csrf',*recovery_settings.FIELDS}
+   fields['/api/online-sources']={'csrf','enabled','hdrezka_enabled','hdrezka_login','hdrezka_password','kinogo_enabled','kinogo_login','kinogo_password'}
    if set(data)!=fields[self.path]:raise ValueError('Fields do not match')
    if self.path=='/login':self.login(data);return
    s=self.session()
    if not s or not re.fullmatch(r'[A-Za-z0-9_-]{43}',data.get('csrf','')) or not secrets.compare_digest(data.get('csrf',''),s['csrf']):
     logging.warning('Action authentication rejected: session=%s csrf_length=%s csrf_match=%s',bool(s),len(data.get('csrf','')),bool(s) and bool(re.fullmatch(r'[A-Za-z0-9_-]{43}',data.get('csrf',''))) and secrets.compare_digest(data.get('csrf',''),s['csrf']))
     self.send_error(403);return
+   if self.path=='/api/online-sources':
+    if s['user'] not in sec.CONFIG['owner_ids']:self.send_error(403);return
+    if not sec.consume([('online-sources',s['user'],12,300)]):self.send_error(429);return
+    if any(data[k] not in ('0','1') for k in ('enabled','hdrezka_enabled','kinogo_enabled')) or any(len(data[k])>200 for k in ('hdrezka_login','hdrezka_password','kinogo_login','kinogo_password')):raise ValueError('Invalid online settings')
+    result=online_sources.save({'enabled':data['enabled']=='1','providers':{'hdrezka':{'enabled':data['hdrezka_enabled']=='1','login':data['hdrezka_login'].strip(),'password':data['hdrezka_password']},'kinogo':{'enabled':data['kinogo_enabled']=='1','login':data['kinogo_login'].strip(),'password':data['kinogo_password']}}})
+    result['loginCheck']=online_sources.check_login()
+    self.json_output(result);return
    if self.path=='/api/recovery-settings':
     if s['user'] not in sec.CONFIG['owner_ids']:self.send_error(403);return
     if not sec.consume([('recovery-settings',s['user'],12,300)]):self.send_error(429);return

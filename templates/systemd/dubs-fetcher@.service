@@ -1,0 +1,52 @@
+# Dubs panel — online-cinema fetcher role (ffmpeg stream copy).
+# The operations role only queues small job files; this unit alone runs ffmpeg
+# and writes into the torrent storage "complete/tv/Panel" tree. It holds no
+# service credentials and cannot read the web state (account passwords for
+# optional online sources live there). ffmpeg needs resource syscalls and
+# executable memory that the other roles deny, so it is isolated here.
+# systemctl enable dubs-fetcher@main
+
+[Unit]
+Description=Dubs online-cinema fetcher role (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@WORKER_USER@
+Group=@BACKEND_GROUP@
+SupplementaryGroups=@SHARED_GROUP@ @MEDIA_GROUP@
+Environment=SERIES_CONTROL_ROLE=worker
+Environment=SERIES_CONTROL_CONFIG_ROOT=@CONFIG_ROOT@
+Environment=SERIES_CONTROL_STATE_ROOT=@STATE_ROOT@
+Environment=SERIES_CONTROL_WORKER_ROOT=@WORKER_ROOT@
+Environment=SERIES_CONTROL_UI_DIR=@REPO@/src
+Environment=SERIES_CONTROL_STUDIOS=@STUDIOS@
+Environment=PYTHONPATH=@REPO@/src
+ExecStart=@PYTHON@ @REPO@/src/online_fetcher.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @mount @reboot @swap @debug
+CapabilityBoundingSet=
+MemoryMax=1G
+TasksMax=64
+LimitNOFILE=1024
+Nice=10
+ReadWritePaths=@WORKER_ROOT@ -@TORRENT_HOST@
+InaccessiblePaths=-@STATE_ROOT@ -@CONFIG_ROOT@
+
+[Install]
+WantedBy=multi-user.target
