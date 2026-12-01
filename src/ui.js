@@ -1468,18 +1468,21 @@ async function watchApproval(label) {
  });
 }
 {
- const form=$("online-sources-form");
- if(form)form.addEventListener("submit",async ev=>{
-  ev.preventDefault();const button=form.querySelector('button');button.disabled=true;$("online-status").textContent="Сохраняем…";
+ const forms=[...document.querySelectorAll(".online-form")];
+ const mark=f=>{const b=f.elements.enabled;b.addEventListener("click",()=>b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true"));};
+ const placeholder=has=>has?"сохранён — оставьте пустым, чтобы не менять":"введите пароль";
+ for(const form of forms){mark(form);form.addEventListener("submit",async ev=>{
+  ev.preventDefault();const button=form.querySelector('button[type=submit]'),status=form.querySelector(".online-status");button.disabled=true;status.textContent="Сохраняем…";
   try{
-   const session=await json('/api/session');const body=new URLSearchParams();body.set('csrf',session.csrf);
-   body.set('enabled',form.elements.enabled.checked?'1':'0');body.set('hdrezka_enabled',form.elements.hdrezka_enabled.checked?'1':'0');
-   body.set('hdrezka_login',form.elements.hdrezka_login.value);body.set('hdrezka_password',form.elements.hdrezka_password.value);body.set('kinogo_enabled',form.elements.kinogo_enabled.checked?'1':'0');body.set('kinogo_login',form.elements.kinogo_login.value);body.set('kinogo_password',form.elements.kinogo_password.value);
+   const session=await json('/api/session');const body=new URLSearchParams();body.set('csrf',session.csrf);body.set('enabled','1');
+   for(const f of forms){const mine=f===form,k=f.dataset.provider;
+    body.set(k+'_enabled',(mine?f.elements.enabled.getAttribute("aria-checked")==="true":f.dataset.enabled==="1")?'1':'0');
+    body.set(k+'_login',mine?f.elements.login.value:f.dataset.login);body.set(k+'_password',mine?f.elements.password.value:'');}
    const saved=await json('/api/online-sources',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
-   form.elements.hdrezka_password.value="";form.elements.kinogo_password.value="";form.elements.kinogo_password.placeholder=saved.providers.kinogo.hasPassword?"сохранён — оставьте пустым, чтобы не менять":"введите пароль";form.elements.hdrezka_password.placeholder=saved.providers.hdrezka.hasPassword?"сохранён — оставьте пустым, чтобы не менять":"введите пароль";
-   $("online-status").textContent="Сохранено. "+(saved.loginCheck||"");
-  }catch(error){$("online-status").textContent=error.message;}finally{button.disabled=false;}
- });
+   for(const f of forms){const p=saved.providers[f.dataset.provider];f.dataset.enabled=p.enabled?"1":"0";f.dataset.login=p.login;f.elements.password.value="";f.elements.password.placeholder=placeholder(p.hasPassword);}
+   status.textContent="Сохранено. "+(saved.loginCheck||"");
+  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+ });}
 }
 // Native bridges add these trusted-origin shortcuts after page load.
 {
