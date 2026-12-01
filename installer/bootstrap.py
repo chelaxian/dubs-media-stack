@@ -57,7 +57,9 @@ def ru_evidence_regex(studios):
     and is deliberately NOT evidence: its pattern matches by exclusion, so it
     would match plain English releases too.
     """
-    named = [_strip_flags(s['pattern']) for s in studios[:-1]]
+    # Original-with-subtitles is not Russian audio evidence.
+    named = [_strip_flags(s['pattern']) for s in studios[:-1]
+             if s['name'] != 'Оригинал (субтитры)']
     return '(?is)(?:' + '|'.join(named) + '|' + _strip_flags(RU_COMMON) + ')'
 
 
@@ -409,7 +411,7 @@ def _ru_format_set(studios, veto_name, sonarr_arr):
 
     Scores (on Dubs profiles):
       RU evidence title  +100   RU evidence language +100
-      Озвучка NN — <name>       2**(12-index)*100 (named studios, best first)
+      Озвучка NN — <name>       int(100*1.5**(n-2-index)) (named studios, best first)
       Другая русская озвучка    0 (fallback)
       Выбор сериала — <name>    0 in base; chosen_profile grants the
                                 selected one +1000000 (strict min 1000001)
@@ -428,7 +430,7 @@ def _ru_format_set(studios, veto_name, sonarr_arr):
     for index, studio in enumerate(studios[:-1]):
         name = 'Озвучка %02d — %s' % (index + 1, studio['name'])
         sonarr_arr.ensure_custom_format(name, [ru_spec(studio['pattern'])])
-        scores[name] = 2 ** (12 - index) * 100
+        scores[name] = int(100 * 1.5 ** (len(studios) - 2 - index))
     fallback = 'Озвучка %02d — %s' % (len(studios), studios[-1]['name'])
     sonarr_arr.ensure_custom_format(fallback, [ru_spec(studios[-1]['pattern'])])
     scores[fallback] = 0

@@ -9,13 +9,15 @@ import studio_order as so
 import upgrades
 
 STUDIOS=json.loads((_dubs_env.REPO/'studios.json').read_text())
+N=len(STUDIOS)-1  # named studios; the catch-all is the last catalog entry
+TOP=int(100*1.5**(N-1))
 
 class Sonarr:
  def __init__(self,legacy=True,catchall=False):
   self.calls=[];self.fail=False;self.ignore=False
   names=list(so.owned_formats(STUDIOS))
-  self.formats=[{'id':i+1,'name':n} for i,n in enumerate(names) if catchall or i<13]
-  items=[dict(format=f['id'],name=f['name'],score=100*2**(12-i) if i<13 else 0) for i,f in enumerate(self.formats)]
+  self.formats=[{'id':i+1,'name':n} for i,n in enumerate(names) if catchall or i<N]
+  items=[dict(format=f['id'],name=f['name'],score=int(100*1.5**(N-1-i)) if i<N else 0) for i,f in enumerate(self.formats)]
   items += [{'format':50,'name':rt.settings()['veto_format'],'score':-10000000},
             {'format':51,'name':'Русская дорожка / RU','score':100},
             {'format':52,'name':'Выбор сериала — LostFilm','score':0},
@@ -65,9 +67,9 @@ class OrderTests(unittest.TestCase):
   self.assertFalse((self.web/so.REQUEST).exists())
  def test_initial_actual_order_not_historic_default_no_mutations(self):
   base=next(p for p in self.arr.profiles if p['id']==7)
-  next(i for i in base['formatItems'] if i['format']==13)['score']=600000
+  next(i for i in base['formatItems'] if i['format']==N)['score']=600000
   so.reconcile(self.m)
-  self.assertEqual(so.effective(STUDIOS)[0],STUDIOS[12]['name'])
+  self.assertEqual(so.effective(STUDIOS)[0],STUDIOS[N-1]['name'])
   self.assertEqual(so.view(STUDIOS)['state'],'applied')
   self.assertTrue(all(method=='GET' for _,method,_ in self.arr.calls))
  def test_legacy_and_portable_only_owned_scores_and_safety_preserved(self):
@@ -94,7 +96,7 @@ class OrderTests(unittest.TestCase):
   self.assertEqual(so.view(STUDIOS)['state'],'applied')
   self.assertFalse(any(method=='POST' for _,method,_ in self.arr.calls))
   for p in so.owned_profiles(self.arr.profiles,STUDIOS):
-   self.assertEqual(next(i['score'] for i in p['formatItems'] if i['format']==14),409600)
+   self.assertEqual(next(i['score'] for i in p['formatItems'] if i['format']==N+1),TOP)
  def test_upstream_failure_and_false_success_retry(self):
   order=self.names[::-1];so.submit(STUDIOS,order)
   self.arr.fail=True;so.reconcile(self.m)
@@ -121,7 +123,7 @@ class OrderTests(unittest.TestCase):
   self.m.load=lambda *a:{'1':{'studio':'LostFilm','mode':'strict'}}
   self.assertEqual(upgrades.voice_rank(self.m,1,'LostFilm'),0)
   self.assertIsNone(upgrades.voice_rank(self.m,1,'Unknown Russian'))
-  self.m.load=lambda *a:{'1':{'studio':13,'mode':'strict'}}
+  self.m.load=lambda *a:{'1':{'studio':N,'mode':'strict'}}
   self.assertEqual(upgrades.voice_rank(self.m,1,'Unknown Russian'),0)
   self.assertIsNone(upgrades.voice_rank(self.m,1,'LostFilm'))
  def test_cross_process_and_cached_catalog_legacy_index(self):
@@ -162,7 +164,7 @@ class OrderTests(unittest.TestCase):
  def test_catchall_excludes_every_named_studio_and_requires_russian(self):
   specs=so.catchall_payload(STUDIOS)['specifications']
   exclusions=[s for s in specs if s['negate'] and s['required']]
-  self.assertEqual(len(exclusions),13)
+  self.assertEqual(len(exclusions),N)
   self.assertEqual({s['fields'][0]['value'] for s in exclusions},{s['pattern'] for s in STUDIOS if s['name']!=so.CATCHALL})
   def matches(title,russian=False):
    def hit(s):
@@ -181,7 +183,7 @@ class OrderTests(unittest.TestCase):
   self.assertFalse(discovered['profiles']);self.assertIsNone(discovered['createCatchall'])
   order=self.names[::-1];planned=so.plan(STUDIOS,self.arr.profiles,self.arr.formats,order)
   self.assertEqual(set(planned['profileIds']),{7,8,9})
-  self.assertEqual(planned['scoreByName'][so.CATCHALL],409600)
+  self.assertEqual(planned['scoreByName'][so.CATCHALL],TOP)
   self.assertIsNotNone(planned['createCatchall'])
   self.assertEqual(before,(self.arr.profiles,self.arr.formats));self.assertEqual(self.arr.calls,[])
   so.reconcile(self.m)
@@ -205,12 +207,12 @@ class OrderTests(unittest.TestCase):
    self.assertEqual(so.effective(STUDIOS),self.names)
  def test_existing_broad_catchall_is_repaired_and_read_back(self):
   self.arr=Sonarr(catchall=True);self.m.api=self.arr.api
-  broad=next(f for f in self.arr.formats if f['id']==14)
+  broad=next(f for f in self.arr.formats if f['id']==N+1)
   broad['specifications']=[{'name':'Broad','implementation':'ReleaseTitleSpecification','fields':[{'name':'value','value':'.*'}]}]
   so.submit(STUDIOS,self.names[::-1]);so.reconcile(self.m)
   self.assertEqual(so.view(STUDIOS)['state'],'applied')
-  self.assertTrue(any(path=='customformat/14' and method=='PUT' for path,method,_ in self.arr.calls))
-  current=next(f for f in self.arr.formats if f['id']==14)
+  self.assertTrue(any(path=='customformat/%d'%(N+1) and method=='PUT' for path,method,_ in self.arr.calls))
+  current=next(f for f in self.arr.formats if f['id']==N+1)
   so.verify_catchall(so.catchall_payload(STUDIOS),current)
  def test_wrong_role_never_calls_sonarr(self):
   self.m.ROLE='web'
