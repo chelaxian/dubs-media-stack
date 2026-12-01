@@ -203,8 +203,8 @@ def cmd_doctor(args):
     # units + timers
     owners = _owners_configured(dep)
     for unit in ('dubs-panel@%s' % dep.instance, 'dubs-worker@%s' % dep.instance,
-                 'dubs-operations@%s' % dep.instance, 'dubs-myshows-feed',
-                 'dubs-recent-episodes.timer', 'dubs-recovery.timer',
+                 'dubs-operations@%s' % dep.instance, 'dubs-fetcher@%s' % dep.instance,
+                 'dubs-myshows-feed', 'dubs-recent-episodes.timer', 'dubs-recovery.timer',
                  'dubs-jackett-sync.timer'):
         active, enabled = system.unit_state(unit)
         if enabled in ('not-found', 'disabled'):
@@ -699,7 +699,7 @@ def cmd_install(args):
     written = _render_units(dep, media_group=media_group)
     system.systemctl('daemon-reload', '')
     for unit in ('dubs-worker@%s' % dep.instance, 'dubs-operations@%s' % dep.instance,
-                 'dubs-myshows-feed', 'dubs-recent-episodes.timer',
+                 'dubs-fetcher@%s' % dep.instance, 'dubs-myshows-feed', 'dubs-recent-episodes.timer',
                  'dubs-recovery.timer', 'dubs-jackett-sync.timer'):
         system.systemctl('enable', unit, check=False)
     # The web panel is enabled ONLY once the Jellyfin owner allowlist is
@@ -1060,7 +1060,8 @@ def cmd_update(args):
         # deliberate operator choice and stays stopped.
         system.systemctl('daemon-reload', '')
         for unit in ('dubs-panel@%s' % dep.instance, 'dubs-worker@%s' % dep.instance,
-                     'dubs-operations@%s' % dep.instance, 'dubs-myshows-feed'):
+                     'dubs-operations@%s' % dep.instance, 'dubs-fetcher@%s' % dep.instance,
+                     'dubs-myshows-feed'):
             active, _ = system.unit_state(unit)
             if active == 'active':
                 system.systemctl('restart', unit, check=False)

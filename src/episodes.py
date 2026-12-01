@@ -13,11 +13,13 @@ import recovery_settings
 import notifications
 import tracker_merge
 import release_details
+import online_sources
 POOL=concurrent.futures.ThreadPoolExecutor(max_workers=2);SYNC_LOCK=threading.Lock();DOWNLOAD_LOCK=threading.Lock();CACHE_LOCK=threading.RLock()
 INDEXER_SLOTS=threading.BoundedSemaphore(8)
 STALL_OBSERVATIONS={}
 VIDEO={'.mkv','.mp4','.avi','.m4v','.ts','.mov','.webm'};AUX={'.srt','.ass','.ssa','.sub','.vtt','.mka','.ac3','.aac'}
 class UserError(Exception):pass
+ONLINE_POOL=concurrent.futures.ThreadPoolExecutor(max_workers=2);ONLINE_ACTIVE={}
 
 def atomic(path,data,mode=0o640):
  # Worker state is deliberately shared with the read-only web role. Keep
@@ -583,6 +585,61 @@ def search(m,key,e,on_progress=None):
  finally:pool.shutdown(wait=False,cancel_futures=True)
  return public,errors
 
+def safe_name(text):return re.sub(r'[\\/:*?"<>|\x00-\x1f]+',' ',text or '').strip(' .')[:120] or 'Episode'
+
+def online_fallback(m,key,e):
+ """Start a stream download when torrents found nothing. True: started/already running; list: notes; None: unavailable."""
+ try:
+  if not online_sources.active() or e.get('future') or not e.get('sonarrId'):return None
+  with CACHE_LOCK:
+   if e['id'] in ONLINE_ACTIVE:return True
+  series=m.api('series/'+str(e['seriesId']))
+  cands,notes=online_sources.find(m,series,e)
+  if not cands:return notes or ['подходящей серии не найдено']
+  with CACHE_LOCK:ONLINE_ACTIVE[e['id']]=time.time()
+  report(m,key,'downloading','Торренты не найдены: скачиваем серию из '+cands[0]['provider']+' · '+cands[0]['label']+' · '+cands[0]['voice'],episode=e)
+  ONLINE_POOL.submit(online_run,m,key,e,series,cands[:6])
+  return True
+ except Exception as exc:
+  logging.warning('Online fallback failed: %s',type(exc).__name__);return None
+
+def online_run(m,key,e,series,cands):
+ try:
+  current=m.api('episode/'+str(e['sonarrId']))
+  if current.get('monitored'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':False})
+  mp=rt.media_paths();folder=mp['torrent_host']+'/complete/tv/Panel/'+key;os.makedirs(folder,exist_ok=True)
+  failures=[]
+  for cand in cands:
+   check_cancelled(m,key,e['id'])
+   name='%s - S%02dE%02d - %s %sp WEB-DL.mkv'%(safe_name(series.get('title')),e['season'],e['number'],safe_name(cand['voice']),cand['height'])
+   dest=folder+'/'+name
+   report(m,key,'downloading','Скачиваем из '+cand['provider']+' · '+str(cand['height'])+'p · '+cand['voice'],episode=e)
+   notifications.emit_episode('download_started',e,key)
+   try:online_sources.fetch(cand,dest,lambda:check_cancelled(m,key,e['id']))
+   except UserError:raise
+   except Exception as exc:failures.append(str(exc));continue
+   path=mp['sonarr_torrents']+'/complete/tv/Panel/'+key+'/'+name
+   preview=m.api('manualimport?folder='+urllib.parse.quote(path.rsplit('/',1)[0])+'&filterExistingFiles=false')
+   resource=next((x for x in preview if x.get('path')==path),None)
+   if not resource:failures.append('Sonarr не распознал файл');os.unlink(dest);continue
+   notifications.emit_episode('torrent_complete',e,key)
+   imported={'path':path,'seriesId':e['seriesId'],'episodeIds':[e['sonarrId']],'quality':resource.get('quality'),'languages':resource.get('languages') or [{'id':11,'name':'Russian'}],'releaseGroup':'','indexerFlags':0}
+   command=m.api('command','POST',{'name':'ManualImport','files':[imported],'importMode':'move'})
+   report(m,key,'importing','Серия скачана. Добавляем в Jellyfin через Sonarr',episode=e)
+   for _ in range(60):
+    time.sleep(3);state=m.api('command/'+str(command['id'])).get('status')
+    if state in ('completed','failed','aborted'):break
+   if m.api('episode/'+str(e['sonarrId'])).get('hasFile'):
+    if e.get('restoreMonitor'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':True})
+    schedule_change(m,e['id'],None);report(m,key,'done','Серия скачана из онлайн-кинотеатра и добавлена в медиатеку',episode=e);notifications.emit_episode('library_ready',e,key);return
+   failures.append('Sonarr не завершил импорт')
+  raise UserError('Онлайн-источники не отдали серию: '+'; '.join(failures)[:300])
+ except UserError as exc:report(m,key,'cancelled' if str(exc)=='Заказ отменён' else 'error',str(exc))
+ except Exception as exc:
+  logging.warning('Online download failed: %s',type(exc).__name__);report(m,key,'error','Не удалось скачать серию из онлайн-кинотеатра; повторим при следующей проверке')
+ finally:
+  with CACHE_LOCK:ONLINE_ACTIVE.pop(e['id'],None)
+
 # All external torrent credentials stay inside trusted indexer download proxies.
 def validate_endpoint(url):
  """Exact scheme/host/port/path-prefix match against configured trusted endpoints.
@@ -967,6 +1024,8 @@ def process(m,key,job):
    current=m.api('episode/'+str(e['sonarrId'])) if e.get('sonarrId') else {}
    scheduled=read(m.WORKER_STATE/'scheduled-downloads.json',{});e['restoreMonitor']=scheduled.get(str(eid),{}).get('restoreMonitor',current.get('monitored',False))
    selection=job.get('selection','')
+   with CACHE_LOCK:running=eid in ONLINE_ACTIVE
+   if running and not selection:report(m,key,'downloading','Серия скачивается из онлайн-кинотеатра',episode=e);return
    if current.get('hasFile') and not selection:
     schedule_change(m,eid,None);report(m,key,'done','Эта серия уже есть в медиатеке');return
    if selection:
@@ -986,6 +1045,10 @@ def process(m,key,job):
    candidates.sort(key=lambda x:(x['display']['qualityRank'],x['display']['score'],x['display']['seeders']),reverse=True)
    if not candidates:
     summary=waiting_summary(cache.get('items',[]),errors)
+    online=online_fallback(m,key,e)
+    if online is True:
+     schedule_change(m,eid,{'episode':e,'job':key,'last':time.time(),'restoreMonitor':e.get('restoreMonitor',False)});return
+    if isinstance(online,list):summary+=' Онлайн-кинотеатры: '+'; '.join(online)
     scheduled={'episode':e,'job':key,'last':time.time(),'restoreMonitor':e.get('restoreMonitor',False)}
     if e.get('sonarrId'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':False})
     schedule_change(m,eid,scheduled);report(m,key,'waiting',summary,searchSummary={'found':len(cache.get('items',[])),'eligible':0,'sourceErrors':len(errors)});return

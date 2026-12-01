@@ -216,7 +216,8 @@ class UnitRenderTests(unittest.TestCase):
     def test_media_group_only_in_worker_and_operations(self):
         media_units = [n for n, t in self.rendered.items() if 'mediagrp' in t]
         self.assertEqual(media_units,
-                         ['dubs-operations@.service', 'dubs-worker@.service'])
+                         ['dubs-fetcher@.service', 'dubs-operations@.service',
+                          'dubs-worker@.service'])
 
     def test_hardening_flags_everywhere(self):
         for name, text in self.rendered.items():
@@ -825,7 +826,8 @@ class UpdateScopeTests(unittest.TestCase):
                      and c[1] == 'restart']
         self.assertEqual(sorted(c[2] for c in restarted),
                          sorted(['dubs-panel@main', 'dubs-worker@main',
-                                 'dubs-operations@main', 'dubs-myshows-feed']))
+                                 'dubs-operations@main', 'dubs-fetcher@main',
+                                 'dubs-myshows-feed']))
         self.assertNotIn('compose up failed', out)
 
     def test_failed_up_stops_unit_restarts(self):

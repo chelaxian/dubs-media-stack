@@ -181,6 +181,7 @@ sudo python3 -m installer check
 | [docs/security-reverse-proxy.md](docs/security-reverse-proxy.md) | TLS, Nginx/NPM, доверенные прокси, SSH-туннели |
 | [docs/storage-iGPU.md](docs/storage-iGPU.md) | Хранилище, sentinel, same-path, iGPU |
 | [docs/policy-scheduling.md](docs/policy-scheduling.md) | Политики качества/озвучки, расписания |
+| [docs/online-sources.md](docs/online-sources.md) | Онлайн-кинотеатры (HDrezka, Kinogo) как запасной источник |
 | [docs/backup-updates.md](docs/backup-updates.md) | Бэкап (манифест), восстановление, обновления |
 | [docs/mobile.md](docs/mobile.md) | Мобильные/ТВ обёртки, deeplink-клиенты |
 
