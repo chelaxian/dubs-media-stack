@@ -1,0 +1,10 @@
+# Dubs panel — starts the Kinogo 4K browser only when a job is queued.
+[Unit]
+Description=Start the Dubs 4K link browser only when a job is queued
+
+[Path]
+PathExistsGlob=@WORKER_ROOT@/browser/queue/*.json
+Unit=dubs-browser.service
+
+[Install]
+WantedBy=multi-user.target

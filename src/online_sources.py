@@ -11,6 +11,7 @@ NAME='online-sources.json'
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 PROVIDERS={'hdrezka':{'title':'HDrezka','base':'https://hdrezka.sb'},'kinogo':{'title':'Kinogo','base':'https://kinogomy.net'}}
 MIN_HEIGHT=720
+BROWSER_PYTHON='/opt/dubs-browser-venv/bin/python'
 
 def defaults():return {'enabled':False,'providers':{k:{'enabled':False,'login':'','password':'','proxy':''} for k in PROVIDERS}}
 
@@ -169,6 +170,30 @@ class Kinogo:
   tracks=[(names[i] if i<len(names) and len(names)==len(tracks) else n,u) for i,(n,u) in enumerate(tracks)]
   return [{'height':height,'label':str(height)+'p','urls':[ep['hls']],'video':vurl,'audio':tracks,'names':names or [n for n,_ in tracks],'premium':False}]
 
+
+def _streams4k(self,page,season,episode):
+  """Episode/voice list of the 4K tab from the player page itself (plain HTTP, no browser).
+
+  Links are resolved later by the short-lived browser unit, because the player signs that request."""
+  m=re.search(r'data-src="(https://[^"]+)"\s+data-tab="3"',page);c=re.search(r'rel="canonical"\s+href="(https://[^"]+)"',page)
+  if not m or not c:return []
+  h=self.s.get(m.group(1),headers={'Referer':c.group(1)},timeout=30).text
+  f=re.search(r"const fileList = JSON.parse\('(.*?)'\);",h,re.S)
+  if not f:return []
+  try:data=json.loads(f.group(1).replace('\\/','/'))
+  except ValueError:return []
+  if data.get('type')!='serial':return []
+  out=[]
+  for e in ((data.get('all') or {}).get(str(season)) or {}).get(str(episode),{}).values():
+   if e.get('id') and e.get('id_translation') and e.get('translation') and not e.get('directors_cut'):
+    out.append({'tid':int(e['id_translation']),'name':str(e['translation']),'mid':int(e['id']),'uhd':bool(e.get('uhd')),'player':m.group(1),'host':c.group(1),'season':int(season),'episode':int(episode)})
+  return out
+Kinogo.streams4k=_streams4k
+
+def browser_ready():
+ if os.environ.get('DUBS_KINOGO_4K')!='1':return False  # experimental, opt-in
+ return os.path.exists(os.environ.get('DUBS_BROWSER_PYTHON',BROWSER_PYTHON)) and os.path.exists(os.environ.get('DUBS_CHROME','/usr/bin/chromium'))
+
 def voice_choice(m,sid,name):
  """Return rank (lower is better) of an online translator name, or None if unacceptable."""
  import studio_order
@@ -224,35 +249,66 @@ def find(m,series,e):
      if not ranked:continue
      rank,voice=min(ranked)
      found.append({'provider':'kinogo','voice':voice,'voiceRank':rank,'height':st['height'],'label':st['label'],'urls':st['urls'],'video':st['video'],'audio':st['audio'],'page':'','premium':False})
+    if browser_ready():
+     try:
+      for st in p.streams4k(page,e['season'],e['number']):
+       rank=voice_choice(m,e['seriesId'],st['name'])
+       if rank is None:continue
+       height=2160 if st['uhd'] else 1080
+       found.append({'provider':'kinogo','voice':st['name'],'voiceRank':rank,'height':height,'label':str(height)+'p','proxy':kcfg['proxy'],'urls':[],'player':{k:st[k] for k in ('player','host','season','episode','mid','tid')},'page':'','premium':False})
+     except (requests.RequestException,ValueError):notes.append('Kinogo 4K: список серий недоступен')
     if found and found[-1]['provider']=='kinogo':break
   except PermissionError as exc:notes.append(str(exc))
   except (requests.RequestException,ValueError):notes.append('Kinogo недоступен')
  found.sort(key=lambda x:(-x['height'],x['voiceRank'],x['premium']))
  return found,notes
 
+def _opts(hdr,proxy):
+ o=['-rw_timeout','20000000','-reconnect','1','-reconnect_streamed','1','-reconnect_delay_max','4','-user_agent',hdr.get('user-agent',UA),'-headers',''.join(k+': '+v+'\r\n' for k,v in hdr.items() if k!='user-agent')]
+ return o+(['-http_proxy',proxy] if proxy else [])
+
+def _duration(path_or_url,hdr=None,proxy=None):
+ """Seconds from ffprobe, or 0 when unreachable. Remote probes cost one playlist request."""
+ cmd=['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0']
+ if hdr is not None:cmd+=_opts(hdr,proxy)
+ try:
+  out=subprocess.run(cmd+[path_or_url],capture_output=True,timeout=60,text=True).stdout.strip().splitlines()
+  return float(out[0]) if out else 0.0
+ except (subprocess.SubprocessError,ValueError):return 0.0
+
 def download(cand,dest,progress=None,limit=6*3600):
- """ffmpeg stream copy into dest (.mkv). Tries the candidate's mirror URLs in order."""
- last=None
+ """ffmpeg stream copy into dest (.mkv).
+
+ For every mirror it tries the direct route first, then the provider proxy (some links are
+ geo-blocked), probes the playlist duration up front and rejects results shorter than the playlist
+ so a half-served mirror is never imported as a finished episode."""
+ hdr=cand.get('headers') or {'Referer':PROVIDERS[cand['provider']]['base']+'/'}
+ routes=[None]+([cand['proxy']] if cand.get('proxy') else [])
+ last='нет доступных зеркал'
  for url in cand['urls']:
-  tmp=dest+'.part.mkv'
-  common=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-rw_timeout','20000000','-user_agent',UA,'-headers','Referer: '+PROVIDERS[cand['provider']]['base']+'/\r\n']
-  if cand.get('video'):
-   inputs=[cand['video']]+[u for _,u in cand['audio']];cmd=common[:]
-   for u in inputs:cmd+=['-i',u]
-   cmd+=['-map','0:v:0']
-   for k,(name,_) in enumerate(cand['audio']):cmd+=['-map','%d:a:0'%(k+1),'-metadata:s:a:%d'%k,'title='+name[:60]]
+  srcs=[cand['video']]+[u for _,u in cand['audio']] if cand.get('video') else [url]
+  for proxy in routes:
+   expected=_duration(srcs[0],hdr,proxy)
+   if expected<60:last='поток недоступен через '+('прокси' if proxy else 'прямой маршрут');continue
+   tmp=dest+'.part.mkv';cmd=['ffmpeg','-nostdin','-hide_banner','-loglevel','error']
+   for u in srcs:cmd+=_opts(hdr,proxy)+['-i',u]
+   if cand.get('video'):
+    cmd+=['-map','0:v:0']
+    for k,(name,_) in enumerate(cand['audio']):cmd+=['-map','%d:a:0'%(k+1),'-metadata:s:a:%d'%k,'title='+name[:60]]
+   else:cmd+=['-map','0:v:0','-map','0:a']
    cmd+=['-c','copy',tmp]
-  else:cmd=common+['-i',url,'-map','0:v:0','-map','0:a','-c','copy',tmp]
-  try:
-   subprocess.run(cmd,check=True,timeout=limit,capture_output=True)
-   if os.path.getsize(tmp)<20*1024*1024:raise RuntimeError('too small')
-   os.replace(tmp,dest);return dest
-  except subprocess.CalledProcessError as exc:
-   logging.warning('ffmpeg rc=%s host=%s stderr=%s',exc.returncode,urllib.parse.urlsplit(url).netloc,(exc.stderr or b'')[-200:])
-   last=(exc.stderr or b'').decode('utf-8','replace').strip().splitlines()[-1:] or [str(exc.returncode)]
-  except Exception as exc:last=exc
-  finally:
-   if os.path.exists(tmp):os.unlink(tmp)
+   try:
+    subprocess.run(cmd,check=True,timeout=limit,capture_output=True)
+    got=_duration(tmp)
+    if os.path.getsize(tmp)<20*1024*1024 or got<expected*0.97:
+     last='получено %d из %d мин'%(got//60,expected//60);logging.warning('online download incomplete host=%s got=%.0f expected=%.0f',urllib.parse.urlsplit(url).netloc,got,expected);continue
+    os.replace(tmp,dest);return dest
+   except subprocess.CalledProcessError as exc:
+    logging.warning('ffmpeg rc=%s host=%s stderr=%s',exc.returncode,urllib.parse.urlsplit(url).netloc,(exc.stderr or b'')[-200:])
+    last=((exc.stderr or b'').decode('utf-8','replace').strip().splitlines() or [str(exc.returncode)])[-1]
+   except Exception as exc:last=str(exc)
+   finally:
+    if os.path.exists(tmp):os.unlink(tmp)
  raise RuntimeError('ffmpeg: '+str(last)[:200])
 
 
@@ -271,7 +327,7 @@ def fetch(cand,dest,cancelled=None,limit=6*3600):
  """Queue the transfer for the sandboxed fetcher unit and wait for its result."""
  root=rt.worker_root()/'fetch';(root/'queue').mkdir(parents=True,exist_ok=True);(root/'done').mkdir(exist_ok=True)
  jid=secrets.token_hex(16);tmp=root/'queue'/('.'+jid+'.tmp')
- tmp.write_text(json.dumps({'provider':cand['provider'],'urls':cand['urls'],'dest':dest}));os.chmod(tmp,0o640);os.replace(tmp,root/'queue'/(jid+'.json'))
+ tmp.write_text(json.dumps({k:cand[k] for k in ('provider','urls','video','audio','player','proxy') if k in cand}|{'dest':dest}));os.chmod(tmp,0o640);os.replace(tmp,root/'queue'/(jid+'.json'))
  done=root/'done'/(jid+'.json');end=time.time()+limit
  while time.time()<end:
   if done.exists():

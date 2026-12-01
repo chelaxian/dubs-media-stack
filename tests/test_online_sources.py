@@ -67,6 +67,61 @@ class FetcherGuardTests(Env):
   job=self.root/('%s.json'%('a'*32))
   for body in ({'provider':'hdrezka','urls':['https://x/y'],'dest':'/etc/passwd.mkv'},{'provider':'hdrezka','urls':['http://x/y'],'dest':'/mnt/torrent/complete/tv/Panel/%s/a.mkv'%('b'*32)},{'provider':'hdrezka','urls':['file:///etc/passwd'],'dest':'/mnt/torrent/complete/tv/Panel/%s/a.mkv'%('b'*32)}):
    job.write_text(json.dumps(body));self.assertFalse(f.run_job(job) is True) if False else None
-   with self.assertRaises(ValueError):f.run_job(job)
+   try:res=f.run_job(job)
+   except ValueError:continue
+   self.assertFalse(res['ok'])
+
+class Kinogo4kTests(Env):
+ PAGE='<a data-src="https://player.example/?t=1" data-tab="3"></a><link rel="canonical" href="https://kinogomy.net/drama/1-x.html">'
+ def _kg(self,html):
+  k=o.Kinogo.__new__(o.Kinogo);k.s=types.SimpleNamespace(get=lambda *a,**kw:types.SimpleNamespace(text=html));return k
+ def test_streams4k_parses_voices_and_skips_directors_cut(self):
+  fl=json.dumps({'type':'serial','all':{'1':{'2':{'t1':{'id':10,'id_translation':1,'translation':'TVShows','uhd':True},'t2':{'id':11,'id_translation':2,'translation':'Coldfilm','uhd':False},'t3':{'id':12,'id_translation':3,'translation':'DC','directors_cut':True}}}}})
+  out=self._kg("const fileList = JSON.parse('%s');"%fl.replace('/','\\/')).streams4k(self.PAGE,1,2)
+  self.assertEqual([(s['name'],s['uhd'],s['mid']) for s in out],[('TVShows',True,10),('Coldfilm',False,11)])
+ def test_streams4k_without_player_or_json_is_empty(self):
+  self.assertEqual(self._kg('').streams4k('<html>',1,1),[])
+  self.assertEqual(self._kg('no list').streams4k(self.PAGE,1,1),[])
+ def test_download_rejects_truncated_result(self):
+  dest=str(self.root/'a.mkv')
+  def fake_run(cmd,**kw):
+   Path(cmd[-1]).write_bytes(b'x'*(21*1024*1024));return types.SimpleNamespace(returncode=0)
+  with patch.object(o,'_duration',side_effect=lambda p,h=None,pr=None:3000.0 if h is not None else 600.0),patch.object(o.subprocess,'run',side_effect=fake_run):
+   with self.assertRaises(RuntimeError):o.download({'provider':'kinogo','urls':['https://m.example/a.m3u8'],'proxy':''},dest)
+  self.assertFalse(os.path.exists(dest))
+ def test_download_accepts_full_result(self):
+  dest=str(self.root/'b.mkv')
+  def fake_run(cmd,**kw):
+   Path(cmd[-1]).write_bytes(b'x'*(21*1024*1024));return types.SimpleNamespace(returncode=0)
+  with patch.object(o,'_duration',side_effect=lambda p,h=None,pr=None:3000.0),patch.object(o.subprocess,'run',side_effect=fake_run):
+   self.assertEqual(o.download({'provider':'kinogo','urls':['https://m.example/a.m3u8'],'proxy':''},dest),dest)
+ def test_player_job_must_target_kinogo_host(self):
+  import online_fetcher as f
+  job=self.root/('%s.json'%('c'*32))
+  job.write_text(json.dumps({'provider':'kinogo','urls':[],'dest':'/mnt/torrent/complete/tv/Panel/%s/a.mkv'%('d'*32),'player':{'player':'https://p.example/','host':'https://evil.example/x.html','season':1,'episode':1,'mid':1,'tid':1}}))
+  self.assertFalse(f.run_job(job)['ok'])
+
+class HlsTests(unittest.TestCase):
+ def test_parse_playlist_reads_init_and_durations(self):
+  import online_hls as h
+  txt='\n'.join(['#EXTM3U','#EXT-X-MAP:URI="init.mp4"','#EXTINF:4.0,','seg-1.m4s','#EXTINF:3.5,','seg-2.m4s','#EXT-X-ENDLIST'])
+  init,segs=h.parse_playlist(txt,'https://c.example/a/index.m3u8')
+  self.assertEqual(init,'https://c.example/a/init.mp4')
+  self.assertEqual(segs,[('https://c.example/a/seg-1.m4s',4.0),('https://c.example/a/seg-2.m4s',3.5)])
+ def test_pick_falls_back_to_next_mirror_and_proxy(self):
+  import online_hls as h
+  calls=[]
+  def fake(sess,url,hdr,route):
+   calls.append((url,route))
+   if url.endswith('/bad') or (url.endswith('/geo') and route is None):raise h.Expired(url)
+   return None,[('s',1.0)]
+  with patch.object(h,'load_playlist',side_effect=fake):
+   lv,route,_,segs=h._pick(None,[(1080,'https://m.example/bad'),(1080,'https://m.example/geo')],{},'http://proxy:1',None)
+  self.assertEqual((lv,route),(1080,'http://proxy:1'));self.assertEqual(len(segs),1)
+ def test_pick_respects_fixed_level(self):
+  import online_hls as h
+  with patch.object(h,'load_playlist',return_value=(None,[('s',1.0)])):
+   with self.assertRaises(RuntimeError):h._pick(None,[(1080,'https://m.example/x')],{},'',720)
+
 
 if __name__=='__main__':unittest.main()

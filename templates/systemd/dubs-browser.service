@@ -1,0 +1,45 @@
+# Dubs panel — on-demand headless Chromium that resolves Kinogo "4K" stream links.
+# Started by dubs-browser.path only while a job file exists; one-shot, so nothing stays resident
+# between episodes. It only reads job JSON and writes the resolved link JSON; no media or state access.
+[Unit]
+Description=Dubs on-demand headless browser for Kinogo 4K links (one-shot)
+
+[Service]
+Type=oneshot
+User=@WORKER_USER@
+Group=@BACKEND_GROUP@
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=SERIES_CONTROL_WORKER_ROOT=@WORKER_ROOT@
+Environment=PYTHONPATH=@REPO@/src
+Environment=HOME=/tmp
+Environment=XDG_CONFIG_HOME=/tmp
+Environment=XDG_CACHE_HOME=/tmp
+ExecStart=/opt/dubs-browser-venv/bin/python @REPO@/src/online_browser.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+ReadWritePaths=@WORKER_ROOT@
+InaccessiblePaths=-@STATE_ROOT@ -@CONFIG_ROOT@ -@TORRENT_HOST@ -@SHOWS_HOST@
+MemoryMax=1500M
+TasksMax=512
+LimitNOFILE=4096
+CPUQuota=200%
+Nice=10
+TimeoutStartSec=900
