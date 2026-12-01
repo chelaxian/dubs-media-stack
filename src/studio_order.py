@@ -128,7 +128,7 @@ def plan(studios,profiles,formats,order=None,veto_name='ОБЯЗАТЕЛЬНО R
   return {'order':discovered,'profileIds':[p['id'] for p in owned],
           'scoreByName':by_name,'profiles':[],'createCatchall':None,'updateCatchall':None}
  order=validate(order,studios)
- scores={name:(0 if rank==len(order)-1 else 100*2**(len(order)-2-rank)) for rank,name in enumerate(order)}
+ scores={name:(0 if rank==len(order)-1 else int(100*1.5**(len(order)-2-rank))) for rank,name in enumerate(order)}
  creation=None;repair=None
  if order[-1]!=CATCHALL:
   expected=catchall_payload(studios)

@@ -26,3 +26,24 @@ def test_other_aliases_and_fallback_exclusions():
         assert not matches('Другая русская озвучка', alias), alias
     for value in ('русский RHS', '[K-B]', 'озвучка Денис Колесников'):
         assert not matches('Другая русская озвучка', value), value
+
+
+def test_new_studios_and_spelling_variants():
+    cases = [('Дубляж (официальный)', ['Дубляж', 'Официальный дубляж', 'official dub']),
+             ('TVOЁ', ['ТВОЁ', 'ТВОЕ', 'TVOE', 'tvoё']),
+             ('TVShows', ['TVShows', 'TV Shows', 'tv-shows']),
+             ('NewStudio', ['NewStudio', 'ньюстудио', 'New Studio']),
+             ('Syncmer', ['Syncmer']),
+             ('Jaskier', ['Jaskier', 'яскъер']),
+             ('Octopus', ['Octopus/Ultradox', 'октопус']),
+             ('Оригинал (субтитры)', ['Оригинал (+субтитры)', 'Original + Subs']),
+             ('Viruse Project', ['ViruseProject', 'Viruse Project']),
+             ('ColdFilm', ['Coldfilm', 'колдфильм']),
+             ('LostFilm', ['Lostfilm', 'лостфильм'])]
+    for name, values in cases:
+        for value in values:
+            assert matches(name, value), (name, value)
+            assert not matches('Другая русская озвучка', value), (name, value)
+    assert not matches('TVOЁ', 'Твоё имя')
+    assert not matches('NewStudio', 'Newstudios')
+    assert matches('Другая русская озвучка', 'Сериал рус WEB-DL 1080p')
