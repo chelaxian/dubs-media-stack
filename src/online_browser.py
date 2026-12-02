@@ -139,12 +139,13 @@ def download(job,out,limit=LIMIT):
     except Exception:pass
     pg.wait_for_timeout(2500)
    if not h.segs:raise RuntimeError('плеер не начал загружать поток')
-   count=0;last=time.time();seek_at=0;seeks=0
+   count=0;last=time.time();last_progress=last;seek_at=0;seeks=0
    while time.time()<deadline and not h.switched and not h.changed:
     s=frame.evaluate(STATE)
     if not s:raise RuntimeError('плеер без видео')
     if s['err']:raise RuntimeError('плеер: ошибка видео %d'%s['err'])
-    if len(h.segs)>count:count=len(h.segs);last=time.time()
+    if len(h.segs)>count:count=len(h.segs);last=last_progress=time.time()
+    if time.time()-last_progress>120:raise RuntimeError('поток не отвечает более двух минут')
     if s['dur'] and s['end']>=s['dur']-1 and time.time()-last>4:break
     if not s['paused']:frame.evaluate("(()=>{const v=%s;if(v)v.pause()})()"%VIDEO)
     if s['dur'] and (s['end']-s['ct']>=STEP or time.time()-last>IDLE) and time.time()-seek_at>2:
