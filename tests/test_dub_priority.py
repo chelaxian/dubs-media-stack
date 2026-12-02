@@ -23,7 +23,8 @@ class DubPriorityTests(unittest.TestCase):
   scores=voice_scores.scores(self.order)
   self.assertEqual(scores[studio_order.CATCHALL],1)
   self.assertEqual(scores['Оригинал (субтитры)'],0)
-  for i,name in enumerate(self.order[:-1]):self.assertGreater(scores[name],sum(scores[n] for n in self.order[i+1:]))
+  for i,name in enumerate(self.order[:-2]):self.assertGreater(scores[name],sum(scores[n] for n in self.order[i+1:])+voice_scores.RU_EVIDENCE_HEADROOM)
+  self.assertGreater(scores[self.order[-2]],scores[self.order[-1]])
   self.assertGreater(voice_scores.PERSONAL_BONUS,sum(scores.values()))
   self.assertGreater(-voice_scores.RU_VETO,voice_scores.PERSONAL_BONUS+sum(scores.values())+200)
  def test_old_order_migration_preserves_existing_order(self):
@@ -42,6 +43,15 @@ class DubPriorityTests(unittest.TestCase):
   self.assertFalse(self.matches(studio_order.CATCHALL,'RUS DUB'))
   self.assertFalse(self.matches(studio_order.CATCHALL,'RUS дубляж'))
   self.assertTrue(self.matches(studio_order.CATCHALL,'RUS some unknown translation'))
+ def test_fresh_install_default_priority(self):
+  from installer.bootstrap import default_studio_order
+  order=default_studio_order(self.studios)
+  self.assertEqual(order[0],self.official)
+  self.assertEqual(order[order.index('Viruse Project')-2:order.index('Viruse Project')+3],
+                   ['TVOЁ','TVShows','Viruse Project','NewStudio',self.dub])
+  self.assertEqual(order[order.index('ColdFilm')-2:order.index('ColdFilm')+2],
+                   ['Syncmer','Jaskier','ColdFilm','Octopus'])
+  self.assertEqual(order[-2:],[studio_order.CATCHALL,'Оригинал (субтитры)'])
  def test_tracker_description(self):
   for value,expected in [('Дубляж (официальный)',self.official),('Дубляж (неофициальный или без подтверждения)',self.dub)]:
    x=release_details.extract('<p>Перевод: '+value+'</p>',self.studios)

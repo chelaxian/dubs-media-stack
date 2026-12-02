@@ -34,8 +34,8 @@ MINIMUM_SEEDERS = 1
 # Panel-created per-studio clones of a Dubs base profile
 # (src/control.py chosen_profile: 'Сериал / база <baseId> / <studio> / mode').
 CLONE_PREFIX = 'Сериал / база '
-CLONE_BONUS = 1 << 25
-RU_VETO_SCORE = -(1 << 29)
+CLONE_BONUS = 1 << 29
+RU_VETO_SCORE = -(1 << 30)
 
 # Common RU-audio markers (in addition to the named studio patterns).
 RU_COMMON = (r'(?:(?<![a-zа-яё0-9])(?:rus(?:sian|sia)?|ru|рус(?:ск(?:ий|ая|ое|ого)?)?|dvo|mvo'
@@ -412,6 +412,35 @@ def _managed_base_format(name, veto_format):
             or name == veto_format or name.startswith('Озвучка '))
 
 
+def default_studio_order(studios):
+    """Default display order; catalog order stays stable for numeric preferences."""
+    names = [s['name'] for s in studios]
+    placed = ('Дубляж (официальный)', 'TVOЁ', 'TVShows', 'NewStudio',
+              'Дубляж (неофициальный или без подтверждения)', 'Syncmer',
+              'Jaskier', 'Octopus', 'Другая русская озвучка', 'Оригинал (субтитры)')
+    order = [n for n in names if n not in placed]
+    def insert(name, anchor=None, before=False):
+        if name not in names:
+            return
+        pos = order.index(anchor) + (0 if before else 1) if anchor in order else len(order)
+        order.insert(pos, name)
+    if placed[0] in names:
+        order.insert(0, placed[0])
+    insert('TVOЁ', 'Viruse Project', before=True)
+    insert('TVShows', 'Viruse Project', before=True)
+    insert('NewStudio', 'Viruse Project')
+    insert('Дубляж (неофициальный или без подтверждения)', 'NewStudio')
+    insert('Syncmer', 'ColdFilm', before=True)
+    insert('Jaskier', 'ColdFilm', before=True)
+    insert('Octopus', 'ColdFilm')
+    for name in ('Другая русская озвучка', 'Оригинал (субтитры)'):
+        if name in names:
+            order.append(name)
+    if len(order) != len(names) or len(set(order)) != len(names) or len(order) > 23:
+        raise ArrError('Studio catalog cannot be scored safely')
+    return order
+
+
 def _ru_format_set(studios, veto_name, sonarr_arr):
     """Create the RU evidence/veto + per-studio + per-series format families.
 
@@ -435,17 +464,9 @@ def _ru_format_set(studios, veto_name, sonarr_arr):
     scores[veto_name] = RU_VETO_SCORE
     # Catalog indices are stable for legacy numeric preferences; display order
     # is separate and is reconciled by the operations worker.
-    preferred = [s['name'] for s in studios if s['name'] not in (
-        'Другая русская озвучка', 'Оригинал (субтитры)',
-        'Дубляж (официальный)', 'Дубляж (неофициальный или без подтверждения)')]
-    if 'Дубляж (официальный)' in [s['name'] for s in studios]:
-        preferred.insert(0, 'Дубляж (официальный)')
-    if 'Дубляж (неофициальный или без подтверждения)' in [s['name'] for s in studios]:
-        pos = preferred.index('NewStudio') + 1 if 'NewStudio' in preferred else len(preferred)
-        preferred.insert(pos, 'Дубляж (неофициальный или без подтверждения)')
-    preferred.extend(n for n in ('Другая русская озвучка', 'Оригинал (субтитры)')
-                     if n in [s['name'] for s in studios])
-    score_by_name = {n: (0 if i == len(preferred)-1 else 1 << (len(preferred)-2-i))
+    preferred = default_studio_order(studios)
+    score_by_name = {n: (0 if i == len(preferred)-1 else 1 if i == len(preferred)-2
+                         else 202 << (len(preferred)-3-i))
                      for i, n in enumerate(preferred)}
     for index, studio in enumerate(studios):
         name = 'Озвучка %02d — %s' % (index + 1, studio['name'])

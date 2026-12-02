@@ -11,7 +11,7 @@ import upgrades
 STUDIOS=json.loads((_dubs_env.REPO/'studios.json').read_text())
 STUDIOS.sort(key=lambda s:s['name']==so.CATCHALL)
 N=len(STUDIOS)-1  # named studios; the catch-all is the last catalog entry
-TOP=1 << (N-1)
+TOP=202 << (N-2)
 
 class Sonarr:
  def __init__(self,legacy=True,catchall=False):

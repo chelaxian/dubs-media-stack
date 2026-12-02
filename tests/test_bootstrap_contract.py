@@ -307,23 +307,23 @@ class BootstrapContractTests(unittest.TestCase):
         profile = next(p for p in stack.objects('radarr', 'qualityprofile')
                        if p['name'] == 'Dubs RU 2160p')
         scores = {fi['name']: fi['score'] for fi in profile['formatItems']}
-        expected = {'Озвучка %02d — %s' % (i + 1, s['name']):
-                    2 ** (12 - i) * 100 for i, s in enumerate(STUDIOS[:-1])}
-        expected[STUDIOS[-1]['name'] and
-                 'Озвучка %02d — %s' % (len(STUDIOS), STUDIOS[-1]['name'])] = 0
+        order = bs.default_studio_order(STUDIOS)
+        rank = {name: i for i, name in enumerate(order)}
+        def expected_score(name):
+            i = rank[name]
+            return 0 if i == len(order)-1 else 1 if i == len(order)-2 else 202 * (2 ** (len(order)-3-i))
+        expected = {'Озвучка %02d — %s' % (i + 1, studio['name']): expected_score(studio['name'])
+                    for i, studio in enumerate(STUDIOS)}
         expected[bs.RU_EVIDENCE_TITLE] = 100
         expected[bs.RU_EVIDENCE_LANGUAGE] = 100
-        expected[VETO] = -10000000
+        expected[VETO] = bs.RU_VETO_SCORE
         for name, score in expected.items():
             self.assertEqual(scores[name], score, name)
-        # required dominance: RHS > sum of all lower named studios
-        lower = sorted(expected[n] for n in expected
-                       if n.startswith('Озвучка ') and n != 'Озвучка 01 — %s'
-                       % STUDIOS[0]['name'])
-        self.assertEqual(scores['Озвучка 01 — %s' % STUDIOS[0]['name']], 409600)
-        self.assertGreater(409600, sum(lower))
-        self.assertEqual(scores['Озвучка 02 — %s' % STUDIOS[1]['name']], 204800)
-        self.assertEqual(scores['Озвучка 13 — %s' % STUDIOS[12]['name']], 100)
+        # Every named priority beats all lower priorities plus RU evidence.
+        for i, name in enumerate(order[:-2]):
+            self.assertGreater(expected_score(name), sum(expected_score(n) for n in order[i+1:]) + 200)
+        self.assertEqual(expected_score('Другая русская озвучка'), 1)
+        self.assertEqual(expected_score('Оригинал (субтитры)'), 0)
         # Выбор сериала stays ZERO in base; bonus is applied only by the panel.
         for name, score in scores.items():
             if name.startswith(bs.SERIES_FORMAT_PREFIX):
@@ -563,13 +563,13 @@ class BootstrapContractTests(unittest.TestCase):
         clone = next(p for p in stack.objects('sonarr', 'qualityprofile')
                      if p['id'] == stale)
         scores = {fi['name']: fi['score'] for fi in clone['formatItems']}
-        self.assertEqual(scores['Озвучка 01 — %s' % STUDIOS[0]['name']], 409600)
+        self.assertEqual(scores['Озвучка 01 — %s' % STUDIOS[0]['name']], next(fi['score'] for fi in base['formatItems'] if fi['name'] == 'Озвучка 01 — %s' % STUDIOS[0]['name']))
         self.assertEqual(scores[bs.RU_EVIDENCE_TITLE], 100)
-        self.assertEqual(scores[VETO], -10000000)
+        self.assertEqual(scores[VETO], bs.RU_VETO_SCORE)
         # explicit chosen studio bonus + strict mode preserved
         self.assertEqual(scores[bs.SERIES_FORMAT_PREFIX + STUDIOS[1]['name']],
                          bs.CLONE_BONUS)
-        self.assertEqual(clone['minFormatScore'], 1000001)
+        self.assertEqual(clone['minFormatScore'], bs.CLONE_BONUS + 1)
         self.assertEqual(clone['cutoff'], base['cutoff'])
         user = next(fi for fi in clone['formatItems'] if fi['format'] == 9999)
         self.assertEqual(user['score'], -5)    # user formats untouched

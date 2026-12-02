@@ -119,8 +119,8 @@ def chosen_profile(baseid,studio,mode):
  # Read after format creation, because Sonarr adds its zero-score item to all profiles.
  base=api('qualityprofile/'+str(baseid));p=copy.deepcopy(base);p.pop('id');p['name']=f'Сериал / база {baseid} / {STUDIOS[studio]["name"]} / '+('только' if mode=='strict' else 'приоритет')
  for item in p['formatItems']:
-  if item['name'].startswith('Выбор сериала — '):item['score']=(1 << 25) if item['format']==cf['id'] else 0
- p['minFormatScore']=(1 << 25)+1 if mode=='strict' else base['minFormatScore']
+  if item['name'].startswith('Выбор сериала — '):item['score']=(1 << 29) if item['format']==cf['id'] else 0
+ p['minFormatScore']=(1 << 29)+1 if mode=='strict' else base['minFormatScore']
  old=next((x for x in api('qualityprofile') if x['name']==p['name']),None)
  if old:p['id']=old['id'];return api('qualityprofile/'+str(old['id']),'PUT',p)['id']
  return api('qualityprofile','POST',p)['id']
