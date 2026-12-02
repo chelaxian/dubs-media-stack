@@ -96,3 +96,6 @@ class DubPriorityTests(unittest.TestCase):
    m.load=lambda *a:{'1':{'studio':'ColdFilm','mode':'strict'}}
    self.assertEqual(upgrades.voice_rank(m,1,'ColdFilm LostFilm'),0)
    self.assertIsNone(upgrades.voice_rank(m,1,'LostFilm дубляж'))
+   m.load=lambda *a:{'1':{'studio':'Оригинал (субтитры)','mode':'strict'}}
+   self.assertEqual(online_sources.voice_choice(m,1,'Оригинал (+субтитры)'),0)
+   self.assertIsNone(online_sources.voice_choice(m,1,'LostFilm'))
