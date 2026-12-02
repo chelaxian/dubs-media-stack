@@ -144,3 +144,24 @@ class OnlineImportConfirmationTests(unittest.TestCase):
   self.assertFalse(episodes._online_import_confirmed('completed',before,{'hasFile':True}))
   self.assertTrue(episodes._online_import_confirmed('completed',before,{'hasFile':True,'episodeFileId':13}))
   self.assertTrue(episodes._online_import_confirmed('completed',{'hasFile':False},{'hasFile':True,'episodeFileId':13}))
+
+class RefreshStatusTests(unittest.TestCase):
+ def test_refresh_job_reports_actual_result(self):
+  for success in (True,False):
+   with self.subTest(success=success),patch.object(ep,'refresh',return_value=success) as refresh,patch.object(ep,'report') as report:
+    ep.process(object(),'a'*32,{'op':'refresh','episode':0})
+    refresh.assert_called_once_with(unittest.mock.ANY,wait=True)
+    self.assertEqual(report.call_args.args[2], 'done' if success else 'error')
+
+class CachedLibraryRefreshTests(unittest.TestCase):
+ def test_updates_both_views_without_changing_myshows_timestamp(self):
+  with tempfile.TemporaryDirectory() as d:
+   m=types.SimpleNamespace(WORKER_STATE=Path(d),watching=lambda:[{'series':{'id':42,'tvdbId':7}}])
+   item={'id':1,'seriesId':42,'season':2,'number':10,'jellyfinUrl':'old'}
+   ep.atomic(m.WORKER_STATE/'myshows-episodes.json',{'updated':123,'episodes':{'1':dict(item)},'released':[{'episodes':[dict(item)]}]})
+   with patch.object(ep.jellyfin_links,'get_library',return_value={'7:2:10':{'jellyfinUrl':'new','localMedia':{'status':'verified'}}}):ep.refresh_cached_library(m)
+   result=ep.read(m.WORKER_STATE/'myshows-episodes.json',{})
+   self.assertEqual(result['updated'],123)
+   self.assertEqual(result['episodes']['1']['jellyfinUrl'],'new')
+   self.assertEqual(result['released'][0]['episodes'][0]['jellyfinUrl'],'new')
+   self.assertTrue(result['error'])

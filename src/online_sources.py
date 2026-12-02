@@ -334,7 +334,7 @@ def fetch(cand,dest,cancelled=None,limit=6*3600):
  """Queue the transfer for the sandboxed fetcher unit and wait for its result."""
  root=rt.worker_root()/'fetch';(root/'queue').mkdir(parents=True,exist_ok=True);(root/'done').mkdir(exist_ok=True)
  jid=secrets.token_hex(16);tmp=root/'queue'/('.'+jid+'.tmp')
- tmp.write_text(json.dumps({k:cand[k] for k in ('provider','urls','video','audio','player','proxy','height') if k in cand}|{'dest':dest}));os.chmod(tmp,0o640);os.replace(tmp,root/'queue'/(jid+'.json'))
+ tmp.write_text(json.dumps({k:cand[k] for k in ('provider','urls','video','audio','player','proxy','height','voice') if k in cand}|{'dest':dest}));os.chmod(tmp,0o640);os.replace(tmp,root/'queue'/(jid+'.json'))
  done=root/'done'/(jid+'.json');end=time.time()+limit
  while time.time()<end:
   if done.exists():

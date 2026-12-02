@@ -65,7 +65,7 @@ def _media_resolution(path):
   stream=json.loads(p.stdout)['streams'][0];return int(stream['width']),int(stream['height'])
  except (subprocess.SubprocessError,ValueError,KeyError,IndexError):return 0,0
 
-def assemble(parts,dest,limit=3600,height=None):
+def assemble(parts,dest,limit=3600,height=None,voice=None):
  """Join init + segments (fragmented MP4) into dest with ffmpeg stream copy and verify the duration.
 
  Raises RuntimeError unless the finished file covers at least 97% of the playlist duration."""
@@ -75,7 +75,9 @@ def assemble(parts,dest,limit=3600,height=None):
  if missing:raise RuntimeError('не получено %d из %d сегментов'%(len(missing),len(durs)))
  tmp=dest+'.part.mkv';proc=None
  try:
-  proc=subprocess.Popen(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-f','mp4','-i','pipe:0','-map','0','-c','copy',tmp],stdin=subprocess.PIPE,stderr=subprocess.PIPE)
+  cmd=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-f','mp4','-i','pipe:0','-map','0','-c','copy']
+  if voice:cmd+=['-metadata:s:a:0','title='+str(voice)[:100]]
+  proc=subprocess.Popen(cmd+[tmp],stdin=subprocess.PIPE,stderr=subprocess.PIPE)
   with open(init,'rb') as f:shutil.copyfileobj(f,proc.stdin,1024*1024)
   for i in range(1,len(durs)+1):
    with open(parts/('seg-%d.m4s'%i),'rb') as f:shutil.copyfileobj(f,proc.stdin,1024*1024)
@@ -102,7 +104,7 @@ def player_job(job,proxy):
   try:
    res=browser_download(pl,proxy,use_proxy=route,height=job.get('height'));parts=res['parts']
    if job.get('height') and res.get('height')!=int(job['height']):raise RuntimeError('качество потока отличается от выбранного')
-   assemble(parts,job['dest'],height=res['height']);return {'ok':True,'size':os.path.getsize(job['dest']),'height':res['height'],'segments':res['segments']}
+   assemble(parts,job['dest'],height=res['height'],voice=job.get('voice'));return {'ok':True,'size':os.path.getsize(job['dest']),'height':res['height'],'segments':res['segments']}
   except RuntimeError as exc:
    logging.warning('online 4k: route=%s failed: %s','proxy' if route else 'direct',exc);last=exc
   finally:
