@@ -38,6 +38,10 @@ class DubPriorityTests(unittest.TestCase):
   self.assertFalse(re.search(pattern,'Example S01E01 1080p WEB-DL English official DUB'))
   self.assertTrue(re.search(pattern,'Example S01E01 1080p WEB-DL RUS DUB'))
   self.assertTrue(re.search(pattern,'Пример S01E01 дубляж'))
+ def test_other_russian_does_not_match_dubbing(self):
+  self.assertFalse(self.matches(studio_order.CATCHALL,'RUS DUB'))
+  self.assertFalse(self.matches(studio_order.CATCHALL,'RUS дубляж'))
+  self.assertTrue(self.matches(studio_order.CATCHALL,'RUS some unknown translation'))
  def test_tracker_description(self):
   for value,expected in [('Дубляж (официальный)',self.official),('Дубляж (неофициальный или без подтверждения)',self.dub)]:
    x=release_details.extract('<p>Перевод: '+value+'</p>',self.studios)
