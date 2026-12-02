@@ -72,7 +72,9 @@ def extract(body, studios):
                     # that the track is Russian. Do not synthesize RUS from it.
                     if not (lang or re.search(r'(?i)(?:русск|(?<![a-zа-яё0-9])rus(?:sian)?(?![a-zа-яё0-9])|дубляж|дублированн)', value)):
                         continue
-                if found and studio['name'] not in voices: voices.append(studio['name']); russian = True
+                if found and studio['name'] not in voices:
+                    voices.append(studio['name'])
+                    if studio['name'] != 'Оригинал (субтитры)': russian = True
     return {'russian': russian, 'voices': voices}
 
 

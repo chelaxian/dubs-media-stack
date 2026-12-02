@@ -49,6 +49,10 @@ class DubPriorityTests(unittest.TestCase):
   x=release_details.extract('<p>Audio: Russian DUB</p>',self.studios)
   self.assertTrue(x['russian'])
   self.assertIn(self.dub,x['voices'])
+ def test_original_subtitles_do_not_prove_russian_audio(self):
+  x=release_details.extract('<p>Audio: Original subtitles</p>',self.studios)
+  self.assertFalse(x['russian'])
+  self.assertIn('Оригинал (субтитры)',x['voices'])
  def test_online_and_upgrade_selection(self):
   m=SimpleNamespace(STUDIOS=self.studios,load=lambda *a:{})
   indices=[next(i for i,s in enumerate(self.studios) if s['name']==n) for n in self.order]
