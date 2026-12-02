@@ -34,6 +34,16 @@ class VoiceTests(Env):
    strict=self.m({'studio':'LostFilm','mode':'strict'});self.assertIsNone(o.voice_choice(strict,7,'TVShows'));self.assertEqual(o.voice_choice(strict,7,'LostFilm'),0)
    orig=self.m({'studio':'Оригинал','mode':'strict'});self.assertEqual(o.voice_choice(orig,7,'Оригинал (English)'),0);self.assertIsNone(o.voice_choice(orig,7,'LostFilm'))
 
+class KinogoCandidateTests(VoiceTests):
+ def test_selected_voice_is_first_audio_and_original_is_excluded(self):
+  m=self.m({'studio':'Кураж-Бамбей','mode':'strict'})
+  stream={'height':1080,'label':'1080p','urls':['https://cdn.example/master'],'video':'https://cdn.example/video','audio':[('LostFilm','lost'),('Kuraj-Bambey','kuraj'),('English Original','original')],'names':['LostFilm','Kuraj-Bambey','English Original']}
+  provider=types.SimpleNamespace(login=lambda:None,search=lambda titles,year:['page'],streams=lambda page,season,episode:[stream])
+  config={'enabled':True,'providers':{'hdrezka':{'enabled':False},'kinogo':{'enabled':True,'login':'a','password':'b','proxy':''}}}
+  with patch.object(o,'current',return_value=config),patch.object(o,'Kinogo',return_value=provider),patch.object(o,'browser_ready',return_value=False),patch.object(o.rt,'resolve_studio',side_effect=lambda s,v:next((i for i,x in enumerate(s) if x['name']==v),None)):
+   found,_=o.find(m,{'title':'Сериал','year':2024},{'seriesId':7,'season':1,'number':1})
+  self.assertEqual(found[0]['voice'],'Kuraj-Bambey');self.assertEqual(found[0]['audio'],[('Kuraj-Bambey','kuraj')])
+
 class RezkaParseTests(unittest.TestCase):
  def test_streams_parse_labels_mirrors_and_skip_low_quality_sorting(self):
   r=o.Rezka({'login':'a','password':'b'})

@@ -151,7 +151,7 @@ class Kinogo:
   data,_=json.JSONDecoder().raw_decode(h[i+9:].lstrip())
   ep=next((e for s in data if s.get('season')==season for e in s.get('episodes',[]) if str(e.get('episode'))==str(episode)),None)
   if not ep or not ep.get('hls'):return []
-  master=requests.get(ep['hls'],headers={'User-Agent':UA,'Referer':'https://api.ortified.ws/'},timeout=30).text
+  master=self.s.get(ep['hls'],headers={'User-Agent':UA,'Referer':'https://api.ortified.ws/'},timeout=30).text
   variants=[];audio={}
   for line in master.splitlines():
    if line.startswith('#EXT-X-MEDIA') and 'TYPE=AUDIO' in line:
@@ -245,10 +245,12 @@ def find(m,series,e):
    for page in p.search(titles,year):
     for st in p.streams(page,e['season'],e['number']):
      if st['height']<MIN_HEIGHT:continue
-     ranked=[(voice_choice(m,e['seriesId'],n),n) for n in st['names']];ranked=[x for x in ranked if x[0] is not None]
+     ranked=[(voice_choice(m,e['seriesId'],name),name,url) for name,url in st['audio']]
+     ranked=sorted((r,n,u) for r,n,u in ranked if r is not None)
      if not ranked:continue
-     rank,voice=min(ranked)
-     found.append({'provider':'kinogo','voice':voice,'voiceRank':rank,'height':st['height'],'label':st['label'],'urls':st['urls'],'video':st['video'],'audio':st['audio'],'page':'','premium':False})
+     rank,voice,_=ranked[0]
+     audio=[(name,url) for _,name,url in ranked]
+     found.append({'provider':'kinogo','voice':voice,'voiceRank':rank,'height':st['height'],'label':st['label'],'urls':st['urls'],'video':st['video'],'audio':audio,'page':'','premium':False})
     if browser_ready():
      try:
       for st in p.streams4k(page,e['season'],e['number']):
