@@ -16,7 +16,7 @@ class DubPriorityTests(unittest.TestCase):
   for title in ['дубляж (официальный)','Дублированный перевод лицензия','Official DUB']:
    self.assertTrue(self.matches(self.official,title),title)
    self.assertFalse(self.matches(self.dub,title),title)
-  for title in ['дубляж','неофициальный дубляж лицензия','Netflix DUB','Дубляж (неофициальный или без подтверждения)']:
+  for title in ['дубляж','неофициальный дубляж лицензия','любительский дубляж лицензия','дубляж лицензия отсутствует','Netflix DUB','Дубляж (неофициальный или без подтверждения)']:
    self.assertFalse(self.matches(self.official,title),title)
    self.assertTrue(self.matches(self.dub,title),title)
  def test_scores_bound(self):
