@@ -102,13 +102,14 @@ def run(resolve,dest,proxy='',limit=6*3600,workers=4,max_refresh=15):
   use_proxy,res=resolve_route(use_proxy)
   while True:
    hdr=res['headers']
-   for attempt in range(5):
+   for attempt in range(7):
     try:
      level,route,init,cur=_pick(sess,res['candidates'],hdr,res['route'],level,route_only=True);break
     except RuntimeError as exc:
      # the player hands out a random subset of mirrors per request; ask again for another set
-     if attempt==4:raise
-     logging.info('online hls: no usable mirror (%s), asking for new links',exc);time.sleep(2);use_proxy=bool(proxy) and not use_proxy;use_proxy,res=resolve_route(use_proxy);hdr=res['headers']
+     if attempt==6:raise
+     delay=min(10*(2**attempt),120)
+     logging.info('online hls: no usable mirror (%s); retry in %d seconds',exc,delay);time.sleep(delay);use_proxy=bool(proxy) and not use_proxy;use_proxy,res=resolve_route(use_proxy);hdr=res['headers']
    if segs is None:
     segs=cur;expected=sum(d for _,d in segs)
     proc=subprocess.Popen(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-f','mp4','-i','pipe:0','-map','0','-c','copy',tmp],stdin=subprocess.PIPE,stderr=subprocess.PIPE)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT=Path(os.environ.get('SERIES_CONTROL_WORKER_ROOT','/var/lib/series-control-worker'))/'browser'
 CHROME=os.environ.get('DUBS_CHROME','/usr/bin/chromium')
-UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 HTTPS=re.compile(r'^https://[A-Za-z0-9.-]+/[^\s"<>\\]{0,3000}$')
 SKIP={'host','cookie','connection','content-length','accept-encoding','range','if-range'}
 
@@ -39,7 +39,7 @@ def _resolve(job,proxy):
   if proxy:opts['proxy']={'server':proxy}
   browser=p.chromium.launch(**opts)
   try:
-   ctx=browser.new_context();pg=ctx.new_page();pg.set_default_timeout(8000)
+   ctx=browser.new_context(user_agent=UA,locale='ru-RU');pg=ctx.new_page();pg.set_default_timeout(8000)
    host=job['host'];player=job['player']
    pg.route(host,lambda r:r.fulfill(status=200,content_type='text/html',body='<html><body><iframe src="'+player+'" width="900" height="500" allow="autoplay; fullscreen"></iframe></body></html>'))
    pg.route('**/*',lambda r:r.abort() if r.request.resource_type in ('image','font','media') else r.fallback())
