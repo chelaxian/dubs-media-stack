@@ -144,3 +144,11 @@ class OnlineImportConfirmationTests(unittest.TestCase):
   self.assertFalse(episodes._online_import_confirmed('completed',before,{'hasFile':True}))
   self.assertTrue(episodes._online_import_confirmed('completed',before,{'hasFile':True,'episodeFileId':13}))
   self.assertTrue(episodes._online_import_confirmed('completed',{'hasFile':False},{'hasFile':True,'episodeFileId':13}))
+
+class RefreshStatusTests(unittest.TestCase):
+ def test_refresh_job_reports_actual_result(self):
+  for success in (True,False):
+   with self.subTest(success=success),patch.object(ep,'refresh',return_value=success) as refresh,patch.object(ep,'report') as report:
+    ep.process(object(),'a'*32,{'op':'refresh','episode':0})
+    refresh.assert_called_once_with(unittest.mock.ANY,wait=True)
+    self.assertEqual(report.call_args.args[2], 'done' if success else 'error')

@@ -144,8 +144,9 @@ def refresh(m,wait=False):
   # the pass owns the per-show baseline (first sync stays silent) and never
   # raises into the media refresh.
   notifications.new_episode_pass(m,[x for group in released+upcoming for x in group['episodes']])
+  return True
  except Exception as exc:
-  logging.warning('Episode snapshot failed: %s',type(exc).__name__);old=read(m.WORKER_STATE/'myshows-episodes.json',{});old['error']='Не удалось обновить MyShows. Показаны последние полученные данные';atomic(m.WORKER_STATE/'myshows-episodes.json',old)
+  logging.warning('Episode snapshot failed: %s',type(exc).__name__);old=read(m.WORKER_STATE/'myshows-episodes.json',{});old['error']='Не удалось обновить MyShows. Показаны последние полученные данные';atomic(m.WORKER_STATE/'myshows-episodes.json',old);return False
  finally:SYNC_LOCK.release()
 
 def snapshot(m):
@@ -995,7 +996,10 @@ def cancel_episode(m,eid):
 def process(m,key,job):
  try:
   report(m,key,'running','Выполняем задание…');op=job['op'];eid=job['episode']
-  if op=='refresh':refresh(m);report(m,key,'done','Данные MyShows обновлены');return
+  if op=='refresh':
+   if refresh(m,wait=True):report(m,key,'done','Данные MyShows обновлены')
+   else:report(m,key,'error','Не удалось обновить MyShows. Показаны последние полученные данные')
+   return
   if op=='cancel':cancel_episode(m,eid);report(m,key,'done','Заказ отменён; файлы не удалены');return
   e=episode(m,eid)
   if op=='download':check_cancelled(m,key,eid)
