@@ -615,6 +615,9 @@ def online_run(m,key,e,series,cands):
   current=m.api('episode/'+str(e['sonarrId']))
   if current.get('monitored'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':False})
   mp=rt.media_paths();folder=mp['torrent_host']+'/complete/tv/Panel/'+key;os.makedirs(folder,exist_ok=True)
+  # Share the staging directory with the media group used by Sonarr, including its setgid bit
+  # so files created by the fetcher inherit that group even when the roles have different UIDs.
+  os.chown(folder,-1,os.stat(mp['shows_host']).st_gid);os.chmod(folder,0o2770)
   failures=[]
   for cand in cands:
    check_cancelled(m,key,e['id'])
@@ -625,6 +628,7 @@ def online_run(m,key,e,series,cands):
    try:online_sources.fetch(cand,dest,lambda:check_cancelled(m,key,e['id']))
    except UserError:raise
    except Exception as exc:failures.append(str(exc));continue
+   os.chmod(dest,0o660)
    path=mp['sonarr_torrents']+'/complete/tv/Panel/'+key+'/'+name
    preview=m.api('manualimport?folder='+urllib.parse.quote(path.rsplit('/',1)[0])+'&filterExistingFiles=false')
    resource=next((x for x in preview if x.get('path')==path),None)

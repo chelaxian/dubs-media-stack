@@ -1,8 +1,8 @@
-# Dubs panel — on-demand headless Chromium that resolves Kinogo "4K" stream links.
+# Dubs panel — on-demand headless Chromium for Kinogo "4K" streams.
 # Started by dubs-browser.path only while a job file exists; one-shot, so nothing stays resident
-# between episodes. It only reads job JSON and writes the resolved link JSON; no media or state access.
+# between episodes. It writes temporary stream segments under the worker root.
 [Unit]
-Description=Dubs on-demand headless browser for Kinogo 4K links (one-shot)
+Description=Dubs on-demand headless browser for Kinogo 4K streams (one-shot)
 
 [Service]
 Type=oneshot
@@ -37,9 +37,9 @@ AmbientCapabilities=
 SystemCallArchitectures=native
 ReadWritePaths=@WORKER_ROOT@
 InaccessiblePaths=-@STATE_ROOT@ -@CONFIG_ROOT@ -@TORRENT_HOST@ -@SHOWS_HOST@
-MemoryMax=1500M
+MemoryMax=2G
 TasksMax=512
 LimitNOFILE=4096
 CPUQuota=200%
 Nice=10
-TimeoutStartSec=900
+TimeoutStartSec=11400
