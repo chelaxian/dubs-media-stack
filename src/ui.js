@@ -302,7 +302,10 @@ function studioAbbreviation(value) {
     ["Alex", "alexfilm"], ["VP", "viruse project", "virus project"],
     ["DMS", "dragon money studio", "dms"], ["RUd", "rudub"],
     ["LE-P", "le-production"], ["Cold", "coldfilm"],
-    ["SNDK", "сыендук", "syenduk", "sndk", "сыендук / syenduk / sndk"]
+    ["SNDK", "сыендук", "syenduk", "sndk", "сыендук / syenduk / sndk"],
+    ["Дуб", "дубляж (официальный)"], ["TVOЁ", "tvoё"], ["TVS", "tvshows"],
+    ["NS", "newstudio"], ["Sync", "syncmer"], ["Jask", "jaskier"], ["Oct", "octopus"],
+    ["Sub", "оригинал (субтитры)"], ["Дуб?", "дубляж (неофициальный или без подтверждения)"]
   ];
   for (const row of aliases) if (row.slice(1).includes(name)) return row[0];
   return "?";
