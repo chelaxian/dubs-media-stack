@@ -15,10 +15,15 @@ SKIP={'host','cookie','connection','content-length','accept-encoding','range','i
 
 def resolve(job):
  """Direct route first, then the configured proxy."""
+ if 'use_proxy' in job:
+  proxy=job.get('proxy') if job['use_proxy'] else None
+  if job['use_proxy'] and not proxy:raise ValueError('proxy is not configured')
+  result=_resolve(job,proxy);result['use_proxy']=bool(proxy);return result
  last=None
  for proxy in (None,job.get('proxy') or None):
   if proxy is None and last is not None:continue
-  try:return _resolve(job,proxy)
+  try:
+   result=_resolve(job,proxy);result['use_proxy']=bool(proxy);return result
   except Exception as exc:last=exc
  raise last
 

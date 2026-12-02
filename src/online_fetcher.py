@@ -19,10 +19,11 @@ MIN_4K_FALLBACK=1080
 def atomic(path,data):
  tmp=path.with_name('.'+path.name+'.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False));os.chmod(tmp,0o640);os.replace(tmp,path)
 
-def browser_links(player,proxy,wait=180):
+def browser_links(player,proxy,wait=180,use_proxy=None):
  """Queue a job for the on-demand browser unit (started by its path unit) and wait for the result."""
  for sub in ('queue','done'):(BROWSER/sub).mkdir(parents=True,exist_ok=True)
  jid=secrets.token_hex(16);job=dict(player);job['proxy']=proxy or ''
+ if use_proxy is not None:job['use_proxy']=use_proxy
  atomic(BROWSER/'queue'/(jid+'.json'),job)
  done=BROWSER/'done'/(jid+'.json');end=time.time()+wait
  while time.time()<end:
@@ -44,8 +45,8 @@ def run_job(path):
   if job.get('player'):
    pl=job['player']
    if job['provider']!='kinogo' or not str(pl.get('host','')).startswith(online_sources.PROVIDERS['kinogo']['base']+'/') or not HTTPS.match(str(pl.get('player',''))):raise ValueError('rejected player job')
-   def resolve():
-    res=browser_links({k:pl[k] for k in ('player','host','season','episode','mid','tid')},cand['proxy'])
+   def resolve(use_proxy=False):
+    res=browser_links({k:pl[k] for k in ('player','host','season','episode','mid','tid')},cand['proxy'],use_proxy=use_proxy)
     levels=sorted((int(h) for h in res['quality'] if int(h)>=MIN_4K_FALLBACK),reverse=True)
     if not levels:raise RuntimeError('в плеере нет качества 1080p и выше')
     flat=[]
@@ -53,7 +54,7 @@ def run_job(path):
      v=res['quality'][str(h)]
      flat+=[(h,u) for u in (v if isinstance(v,list) else str(v).split(' or ')) if HTTPS.match(u)]
     if not flat:raise RuntimeError('нет подходящих ссылок на поток')
-    return {'candidates':flat,'headers':res['headers']}
+    return {'candidates':flat,'headers':res['headers'],'route':cand['proxy'] if res.get('use_proxy') else None}
    online_hls.run(resolve,job['dest'],cand['proxy']);return {'ok':True,'size':os.path.getsize(job['dest'])}
   else:
    if not cand['urls'] or any(not HTTPS.match(u) for u in cand['urls']):raise ValueError('rejected job')

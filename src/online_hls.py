@@ -48,12 +48,12 @@ def load_playlist(sess,url,hdr,proxy):
  index=up.urljoin(url,lines[-1] if len(lines)==1 else lines[0])
  return parse_playlist(_get(sess,index,hdr,proxy).text,index)
 
-def _pick(sess,candidates,hdr,proxy,level):
+def _pick(sess,candidates,hdr,proxy,level,route_only=False):
  """First (url, route) whose playlist loads; routes: direct first, then the provider proxy."""
  last='нет доступных зеркал'
  for lv,url in candidates:
   if level is not None and lv!=level:continue
-  for route in (None,proxy) if proxy else (None,):
+  for route in ((proxy,) if route_only else ((None,proxy) if proxy else (None,))):
    try:
     init,segs=load_playlist(sess,url,hdr,route)
     if segs:return lv,route,init,segs
@@ -72,18 +72,25 @@ def run(resolve,dest,proxy='',limit=6*3600,workers=4,max_refresh=15):
 
  Raises RuntimeError unless the finished file covers at least 97% of the playlist duration."""
  deadline=time.time()+limit;tmp=dest+'.part.mkv'
- sess=requests.Session();pool=ThreadPoolExecutor(workers)
- res=resolve();level=None;segs=None;k=0;refreshes=0;stalled=0;proc=None
+ sess=requests.Session();sess.trust_env=False;pool=ThreadPoolExecutor(workers)
+ use_proxy=False;level=None;segs=None;k=0;refreshes=0;stalled=0;proc=None
+ def resolve_route(preferred):
+  try:return preferred,resolve(preferred)
+  except RuntimeError:
+   if not proxy:raise
+   alternate=not preferred
+   return alternate,resolve(alternate)
  try:
+  use_proxy,res=resolve_route(use_proxy)
   while True:
    hdr=res['headers']
    for attempt in range(5):
     try:
-     level,route,init,cur=_pick(sess,res['candidates'],hdr,proxy,level);break
+     level,route,init,cur=_pick(sess,res['candidates'],hdr,res['route'],level,route_only=True);break
     except RuntimeError as exc:
      # the player hands out a random subset of mirrors per request; ask again for another set
      if attempt==4:raise
-     logging.info('online hls: no usable mirror (%s), asking for new links',exc);time.sleep(2);res=resolve();hdr=res['headers']
+     logging.info('online hls: no usable mirror (%s), asking for new links',exc);time.sleep(2);use_proxy=bool(proxy) and not use_proxy;use_proxy,res=resolve_route(use_proxy);hdr=res['headers']
    if segs is None:
     segs=cur;expected=sum(d for _,d in segs)
     proc=subprocess.Popen(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-f','mp4','-i','pipe:0','-map','0','-c','copy',tmp],stdin=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -108,7 +115,7 @@ def run(resolve,dest,proxy='',limit=6*3600,workers=4,max_refresh=15):
     refreshes+=1
     if refreshes>max_refresh or stalled>=2:raise RuntimeError('сервер отклоняет токен потока (сегмент %d из %d)'%(k,len(segs)))
     logging.info('online hls token refresh at segment %d/%d',k,len(segs))
-    res=resolve()
+    use_proxy,res=resolve_route(use_proxy)
   proc.stdin.close();err=proc.stderr.read().decode('utf-8','replace');rc=proc.wait()
   if rc!=0:raise RuntimeError('ffmpeg: '+(err.strip().splitlines() or [str(rc)])[-1][:200])
   got=_ffprobe_duration(tmp)

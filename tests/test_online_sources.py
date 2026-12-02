@@ -118,6 +118,24 @@ class HlsTests(unittest.TestCase):
   with patch.object(h,'load_playlist',side_effect=fake):
    lv,route,_,segs=h._pick(None,[(1080,'https://m.example/bad'),(1080,'https://m.example/geo')],{},'http://proxy:1',None)
   self.assertEqual((lv,route),(1080,'http://proxy:1'));self.assertEqual(len(segs),1)
+ def test_run_resolves_through_alternate_route_when_direct_browser_fails(self):
+  import online_hls as h
+  calls=[]
+  def resolve(use_proxy):
+   calls.append(use_proxy)
+   if not use_proxy:raise RuntimeError('direct browser unavailable')
+   return {'candidates':[(2160,'https://cdn.example/master')],'headers':{},'route':'http://proxy:1'}
+  with tempfile.TemporaryDirectory() as tmp, patch.object(h,'_pick',side_effect=RuntimeError('stop')), patch.object(h.time,'sleep'):
+   with self.assertRaises(RuntimeError):h.run(resolve,str(Path(tmp)/'video.mkv'),proxy='http://proxy:1')
+  self.assertEqual(calls[:2],[False,True])
+ def test_pick_uses_only_route_that_issued_link(self):
+  import online_hls as h
+  calls=[]
+  def fake(sess,url,hdr,route):
+   calls.append(route);raise h.Expired(url)
+  with patch.object(h,'load_playlist',side_effect=fake):
+   with self.assertRaises(RuntimeError):h._pick(None,[(2160,'https://cdn.example/master')],{},'http://proxy:1',None,route_only=True)
+  self.assertEqual(calls,['http://proxy:1'])
  def test_pick_respects_fixed_level(self):
   import online_hls as h
   with patch.object(h,'load_playlist',return_value=(None,[('s',1.0)])):
