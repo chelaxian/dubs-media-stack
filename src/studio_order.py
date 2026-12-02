@@ -5,6 +5,7 @@ browser nor persisted order can supply patterns, format ids, scores or paths.
 """
 import copy,json,os,secrets,stat,time
 import runtime as rt
+import voice_scores
 
 REQUEST='studio-order.json'
 STATUS='studio-order-status.json'
@@ -18,6 +19,19 @@ def validate(order,studios):
      len(set(order))!=len(names) or set(order)!=set(names)):
   raise ValueError('Требуется полный список известных студий без повторов')
  return order
+
+UNCONFIRMED='Дубляж (неофициальный или без подтверждения)'
+
+def persisted_order(order, studios):
+ """Migrate the one known old catalog; never accept arbitrary stale orders."""
+ names=[s['name'] for s in studios]
+ if (isinstance(order,list) and UNCONFIRMED in names and UNCONFIRMED not in order
+     and len(order)==len(names)-1 and all(isinstance(n,str) for n in order) and len(set(order))==len(order)
+     and set(order)==set(names)-{UNCONFIRMED}):
+  order=list(order)
+  index=order.index('NewStudio')+1 if 'NewStudio' in order else len(order)
+  order.insert(index,UNCONFIRMED)
+ return validate(order,studios)
 
 def read(path):
  try:
@@ -39,7 +53,7 @@ def atomic(path,data):
 
 def effective(studios):
  # Read on every use: long-running web/worker processes see confirmed updates.
- try:return validate(read(rt.worker_root()/STATUS).get('order'),studios)
+ try:return persisted_order(read(rt.worker_root()/STATUS).get('order'),studios)
  except (ValueError,OSError):return [s['name'] for s in studios]
 
 def indices(studios):
@@ -50,7 +64,7 @@ def view(studios):
  request=read(rt.state_root()/REQUEST);status=read(rt.worker_root()/STATUS)
  order=effective(studios)
  if request:
-  desired=validate(request.get('order'),studios)
+  desired=persisted_order(request.get('order'),studios)
   matched=status.get('revision')==request.get('revision')
   state=status.get('state','pending') if matched else 'pending'
  else:desired=order;state=status.get('state','pending')
@@ -128,7 +142,7 @@ def plan(studios,profiles,formats,order=None,veto_name='ОБЯЗАТЕЛЬНО R
   return {'order':discovered,'profileIds':[p['id'] for p in owned],
           'scoreByName':by_name,'profiles':[],'createCatchall':None,'updateCatchall':None}
  order=validate(order,studios)
- scores={name:(0 if rank==len(order)-1 else int(100*1.5**(len(order)-2-rank))) for rank,name in enumerate(order)}
+ scores=voice_scores.scores(order)
  creation=None;repair=None
  if order[-1]!=CATCHALL:
   expected=catchall_payload(studios)
@@ -139,8 +153,14 @@ def plan(studios,profiles,formats,order=None,veto_name='ОБЯЗАТЕЛЬНО R
  if creation is None:
   for profile in owned:
    payload=copy.deepcopy(profile)
+   clone=profile.get('name','').startswith('Сериал / база ')
+   chosen=[item for item in payload['formatItems'] if item.get('name','').startswith('Выбор сериала — ') and item.get('score',0)>0]
+   if clone and len(chosen)!=1:raise ValueError('Selected studio is ambiguous')
    for item in payload['formatItems']:
     if item['format'] in ids:item['score']=scores[ids[item['format']]]
+    elif item.get('name')==veto_name:item['score']=voice_scores.RU_VETO
+    elif clone and item.get('name','').startswith('Выбор сериала — '):item['score']=voice_scores.PERSONAL_BONUS if item['format']==chosen[0]['format'] else 0
+   if clone and profile.get('name','').endswith(' / только'):payload['minFormatScore']=voice_scores.PERSONAL_BONUS+1
    payloads.append(payload)
  return {'order':order,'profileIds':[p['id'] for p in owned], 'scoreByName':scores,
          'profiles':payloads,'createCatchall':creation,'updateCatchall':repair}
@@ -168,7 +188,7 @@ def reconcile(m):
  try:
   request=read(rt.state_root()/REQUEST);revision=request.get('revision')
   if request and (set(request)!={'order','revision'} or not isinstance(revision,str) or len(revision)!=32):raise ValueError('Invalid order request')
-  desired=validate(request.get('order'),m.STUDIOS) if request else None
+  desired=persisted_order(request.get('order'),m.STUDIOS) if request else None
   profiles=m.api('qualityprofile');formats=m.api('customformat')
   change=plan(m.STUDIOS,profiles,formats,desired,rt.settings()['veto_format'])
   if not request:

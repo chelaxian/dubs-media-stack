@@ -67,7 +67,16 @@ def extract(body, studios):
                 if studio['name'] == 'Другая русская озвучка': continue
                 try: found = re.search(studio['pattern'], value)
                 except re.error: found = False
-                if found and studio['name'] not in voices: voices.append(studio['name']); russian = True
+                if found and studio['name'] in ('Дубляж (официальный)', 'Дубляж (неофициальный или без подтверждения)'):
+                    # Generic English DUB is a translation type, not proof
+                    # that the track is Russian. Do not synthesize RUS from it.
+                    has_russian = bool(lang or re.search(r'(?i)(?:русск|(?<![a-zа-яё0-9])rus(?:sian)?(?![a-zа-яё0-9]))', value))
+                    has_foreign = bool(re.search(r'(?i)(?<![a-zа-яё0-9])(?:english|английск\w*|eng|ukrainian|украинск\w*|ukr)(?![a-zа-яё0-9])', value))
+                    if has_foreign and not has_russian: continue
+                    if not (has_russian or re.search(r'(?i)(?:дубляж|дублированн)', value)): continue
+                if found and studio['name'] not in voices:
+                    voices.append(studio['name'])
+                    if studio['name'] != 'Оригинал (субтитры)': russian = True
     return {'russian': russian, 'voices': voices}
 
 
