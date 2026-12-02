@@ -57,6 +57,26 @@ def utcdate(raw):
  try:return datetime.datetime.fromisoformat(raw.replace('Z','+00:00')).timestamp()
  except (ValueError,AttributeError,TypeError):return None
 
+def refresh_cached_library(m):
+ """Refresh file facts independently while retaining the last MyShows episode list."""
+ old=read(m.WORKER_STATE/'myshows-episodes.json',{})
+ if not old.get('episodes'):return
+ started=time.time();library=jellyfin_links.get_library(m)
+ series={x['series']['id']:x['series']['tvdbId'] for x in m.watching()}
+ def update(item):
+  tvdb=series.get(item.get('seriesId'))
+  if tvdb is None:return
+  entry=library.get(f"{tvdb}:{item.get('season')}:{item.get('number')}")
+  if entry is not None:
+   item['jellyfinUrl']=entry.get('jellyfinUrl');item['localMedia']=entry.get('localMedia')
+   if entry.get('jellyfinUrl'):item['hasFile']=True
+ for item in old['episodes'].values():update(item)
+ for group in old.get('released',[])+old.get('upcoming',[]):
+  for item in group.get('episodes',[]):update(item)
+ old['metadataUpdated']=started
+ old['error']='Не удалось обновить MyShows. Показаны последние полученные данные'
+ atomic(m.WORKER_STATE/'myshows-episodes.json',old)
+
 def refresh(m,wait=False):
  if not SYNC_LOCK.acquire(blocking=wait):return
  try:
@@ -146,7 +166,10 @@ def refresh(m,wait=False):
   notifications.new_episode_pass(m,[x for group in released+upcoming for x in group['episodes']])
   return True
  except Exception as exc:
-  logging.warning('Episode snapshot failed: %s',type(exc).__name__);old=read(m.WORKER_STATE/'myshows-episodes.json',{});old['error']='Не удалось обновить MyShows. Показаны последние полученные данные';atomic(m.WORKER_STATE/'myshows-episodes.json',old);return False
+  logging.warning('Episode snapshot failed: %s',type(exc).__name__)
+  try:refresh_cached_library(m)
+  except Exception as library_exc:logging.warning('Cached library refresh failed: %s',type(library_exc).__name__)
+  old=read(m.WORKER_STATE/'myshows-episodes.json',{});old['error']='Не удалось обновить MyShows. Показаны последние полученные данные';atomic(m.WORKER_STATE/'myshows-episodes.json',old);return False
  finally:SYNC_LOCK.release()
 
 def snapshot(m):
