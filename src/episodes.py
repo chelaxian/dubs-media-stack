@@ -603,11 +603,21 @@ def online_fallback(m,key,e):
  except Exception as exc:
   logging.warning('Online fallback failed: %s',type(exc).__name__);return None
 
+def _online_import_confirmed(state,before,after):
+ """Require a successful command and a newly imported episode file."""
+ if state!='completed' or not after.get('hasFile'):return False
+ if not before.get('hasFile'):return True
+ old=before.get('episodeFileId');new=after.get('episodeFileId')
+ return bool(old and new and old!=new)
+
 def online_run(m,key,e,series,cands):
  try:
   current=m.api('episode/'+str(e['sonarrId']))
   if current.get('monitored'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':False})
   mp=rt.media_paths();folder=mp['torrent_host']+'/complete/tv/Panel/'+key;os.makedirs(folder,exist_ok=True)
+  # Share the staging directory with the media group used by Sonarr, including its setgid bit
+  # so files created by the fetcher inherit that group even when the roles have different UIDs.
+  os.chown(folder,-1,os.stat(mp['shows_host']).st_gid);os.chmod(folder,0o2770)
   failures=[]
   for cand in cands:
    check_cancelled(m,key,e['id'])
@@ -618,6 +628,7 @@ def online_run(m,key,e,series,cands):
    try:online_sources.fetch(cand,dest,lambda:check_cancelled(m,key,e['id']))
    except UserError:raise
    except Exception as exc:failures.append(str(exc));continue
+   os.chmod(dest,0o660)
    path=mp['sonarr_torrents']+'/complete/tv/Panel/'+key+'/'+name
    preview=m.api('manualimport?folder='+urllib.parse.quote(path.rsplit('/',1)[0])+'&filterExistingFiles=false')
    resource=next((x for x in preview if x.get('path')==path),None)
@@ -626,10 +637,11 @@ def online_run(m,key,e,series,cands):
    imported={'path':path,'seriesId':e['seriesId'],'episodeIds':[e['sonarrId']],'quality':resource.get('quality'),'languages':resource.get('languages') or [{'id':11,'name':'Russian'}],'releaseGroup':'','indexerFlags':0}
    command=m.api('command','POST',{'name':'ManualImport','files':[imported],'importMode':'move'})
    report(m,key,'importing','Серия скачана. Добавляем в Jellyfin через Sonarr',episode=e)
+   state=None
    for _ in range(60):
     time.sleep(3);state=m.api('command/'+str(command['id'])).get('status')
     if state in ('completed','failed','aborted'):break
-   if m.api('episode/'+str(e['sonarrId'])).get('hasFile'):
+   if _online_import_confirmed(state,current,m.api('episode/'+str(e['sonarrId']))):
     if e.get('restoreMonitor'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':True})
     schedule_change(m,e['id'],None);report(m,key,'done','Серия скачана из онлайн-кинотеатра и добавлена в медиатеку',episode=e);notifications.emit_episode('library_ready',e,key);return
    failures.append('Sonarr не завершил импорт')

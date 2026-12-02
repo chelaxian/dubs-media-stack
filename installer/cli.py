@@ -599,8 +599,20 @@ def cmd_install(args):
     for item in system.ensure_docker_deps():
         print('installed: %s' % item)
     # 2. Runtime deps for panel/automations/doctor.
-    system.apt_install(['python3-requests', 'python3-yaml', 'curl'], did, ver)
-    print('installed: python3-requests python3-yaml curl')
+    system.apt_install(['python3-requests', 'python3-socks', 'python3-yaml', 'curl'], did, ver)
+    print('installed: python3-requests python3-socks python3-yaml curl')
+    # Optional: ffmpeg + headless Chromium for online-cinema sources. Best effort: a failure here
+    # only disables the optional Kinogo 4K resolver, never the install.
+    try:
+        system.apt_install(['ffmpeg', 'chromium', 'python3-venv'], did, ver)
+        venv = Path('/opt/dubs-browser-venv')
+        if not (venv / 'bin' / 'python').exists():
+            system.run(['python3', '-m', 'venv', str(venv)], check=True, timeout=300)
+        system.run([str(venv / 'bin' / 'pip'), 'install', '--quiet', 'playwright'],
+                   check=True, timeout=900)
+        print('installed: ffmpeg chromium + playwright (on-demand 4K resolver)')
+    except Exception as exc:
+        print('skipped optional 4K browser resolver: %s' % str(exc)[:160])
     # 3. Isolation accounts + whitelisted code copy.
     accounts = _ensure_user(dep)
     print('identity: web uid %s (group %s; NO media access); backend uid %s '
@@ -700,7 +712,7 @@ def cmd_install(args):
     system.systemctl('daemon-reload', '')
     for unit in ('dubs-worker@%s' % dep.instance, 'dubs-operations@%s' % dep.instance,
                  'dubs-fetcher@%s' % dep.instance, 'dubs-myshows-feed', 'dubs-recent-episodes.timer',
-                 'dubs-recovery.timer', 'dubs-jackett-sync.timer'):
+                 'dubs-recovery.timer', 'dubs-jackett-sync.timer', 'dubs-browser.path'):
         system.systemctl('enable', unit, check=False)
     # The web panel is enabled ONLY once the Jellyfin owner allowlist is
     # valid: an empty security.json owner_names/owner_ids means the login

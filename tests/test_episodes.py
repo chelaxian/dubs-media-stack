@@ -134,3 +134,13 @@ class Tests(unittest.TestCase):
    finally:os.umask(old)
    self.assertEqual(p.stat().st_mode&0o777,0o640)
 if __name__=='__main__':unittest.main()
+
+class OnlineImportConfirmationTests(unittest.TestCase):
+ def test_command_must_succeed_and_replacement_must_be_new(self):
+  import episodes
+  before={'hasFile':True,'episodeFileId':12}
+  self.assertFalse(episodes._online_import_confirmed('failed',before,{'hasFile':True,'episodeFileId':13}))
+  self.assertFalse(episodes._online_import_confirmed('completed',before,{'hasFile':True,'episodeFileId':12}))
+  self.assertFalse(episodes._online_import_confirmed('completed',before,{'hasFile':True}))
+  self.assertTrue(episodes._online_import_confirmed('completed',before,{'hasFile':True,'episodeFileId':13}))
+  self.assertTrue(episodes._online_import_confirmed('completed',{'hasFile':False},{'hasFile':True,'episodeFileId':13}))
