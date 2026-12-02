@@ -53,7 +53,7 @@ class FetchQueueTests(Env):
     files=list(q.glob('*.json'))
     if files:
      job=json.loads(files[0].read_text());self.assertEqual(job['urls'],['https://x/y']);(self.root/'fetch'/'done').mkdir(parents=True,exist_ok=True)
-     (self.root/'fetch'/'done'/files[0].name).write_text(json.dumps({'ok':ok,'error':'boom'}));files[0].unlink();return
+     done=self.root/'fetch'/'done'/files[0].name;tmp=done.with_suffix('.tmp');tmp.write_text(json.dumps({'ok':ok,'error':'boom'}));tmp.replace(done);files[0].unlink();return
     real(.02)
   with patch.object(o.time,'sleep',lambda s:real(.01)):
    t=threading.Thread(target=answer,args=(True,));t.start();self.assertEqual(o.fetch({'provider':'hdrezka','urls':['https://x/y']},'/d.mkv'),'/d.mkv');t.join()
