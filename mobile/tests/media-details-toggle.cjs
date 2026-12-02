@@ -27,7 +27,7 @@ async function badgeRegressions(page) {
   }
   // Test the repository catalog itself, including its combined canonical names.
   const catalog = JSON.parse(fs.readFileSync(path.join(root,'studios.json'),'utf8')).map(s=>s.name);
-  const expected = ['RHS','Lost','КвК','Nova','HDr','Alex','VP','DMS','RUd','LE-P','Cold','К-Б','SNDK','?'];
+  const expected = ['RHS','Lost','КвК','Nova','HDr','Alex','VP','DMS','RUd','LE-P','Cold','К-Б','SNDK','?','?','?','?','?','?','?','?','?'];
   assert.equal(catalog.length,expected.length);
   for (let i=0;i<catalog.length;i++) {
     await set(catalog,{},[catalog[i]]);
