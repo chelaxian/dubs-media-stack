@@ -57,6 +57,23 @@ class DubPriorityTests(unittest.TestCase):
   x=release_details.extract('<p>Audio: Original subtitles</p>',self.studios)
   self.assertFalse(x['russian'])
   self.assertIn('Оригинал (субтитры)',x['voices'])
+ def test_installer_migrates_or_rejects_ambiguous_clones(self):
+  from installer import bootstrap as b
+  arr=b.Arr('sonarr','http://example.invalid','unused')
+  profile={'id':9,'name':'Сериал / база 7 / LostFilm / только','minFormatScore':1000001,
+           'formatItems':[{'format':2,'name':'Выбор сериала — LostFilm','score':1000000},
+                          {'format':3,'name':'Озвучка 02 — LostFilm','score':100}]}
+  updates=[]
+  def call(path,method='GET',data=None):
+   if method=='GET':return [profile]
+   updates.append(data);return data
+  arr.call=call
+  arr.refresh_profile_clones(7,{'Озвучка 02 — LostFilm':32},'veto')
+  self.assertEqual(updates[0]['minFormatScore'],b.CLONE_BONUS+1)
+  self.assertEqual(updates[0]['formatItems'][0]['score'],b.CLONE_BONUS)
+  profile['formatItems'][0]['score']=0;updates.clear()
+  with self.assertRaises(b.ArrError):arr.refresh_profile_clones(7,{},'veto')
+  self.assertFalse(updates)
  def test_online_and_upgrade_selection(self):
   m=SimpleNamespace(STUDIOS=self.studios,load=lambda *a:{})
   indices=[next(i for i,s in enumerate(self.studios) if s['name']==n) for n in self.order]

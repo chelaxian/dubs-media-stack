@@ -365,9 +365,12 @@ class Arr:
             if not str(profile.get('name', '')).startswith(prefix) or not str(profile.get('name', '')).endswith((' / только', ' / приоритет')):
                 continue
             items = profile.get('formatItems') or []
-            selected = next((fi.get('format') for fi in items
-                             if fi.get('name', '').startswith(SERIES_FORMAT_PREFIX)
-                             and (fi.get('score') or 0) >= 1000000), None)
+            selected_formats = [fi.get('format') for fi in items
+                                if fi.get('name', '').startswith(SERIES_FORMAT_PREFIX)
+                                and (fi.get('score') or 0) >= 1000000]
+            if len(selected_formats) != 1:
+                raise ArrError('Cannot safely migrate ambiguous per-series voice profile')
+            selected = selected_formats[0]
             for fi in items:
                 fname = fi.get('name', '')
                 if fname.startswith(SERIES_FORMAT_PREFIX):
