@@ -8,7 +8,8 @@ import requests
 import runtime as rt
 
 NAME='online-sources.json'
-UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+KINOGO_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 PROVIDERS={'hdrezka':{'title':'HDrezka','base':'https://hdrezka.sb'},'kinogo':{'title':'Kinogo','base':'https://kinogomy.net'}}
 MIN_HEIGHT=720
 BROWSER_PYTHON='/opt/dubs-browser-venv/bin/python'
@@ -116,7 +117,7 @@ class Rezka:
 class Kinogo:
  name='kinogo'
  def __init__(self,cfg):
-  self.base=PROVIDERS['kinogo']['base'];self.cfg=cfg;self.s=requests.Session();self.s.headers['User-Agent']=UA
+  self.base=PROVIDERS['kinogo']['base'];self.cfg=cfg;self.s=requests.Session();self.s.headers['User-Agent']=KINOGO_UA
   if cfg.get('proxy'):self.s.proxies={'http':cfg['proxy'],'https':cfg['proxy']}
  def login(self):
   self.s.post(self.base+'/',data={'login_name':self.cfg['login'],'login_password':self.cfg['password'],'login':'submit'},timeout=30)
