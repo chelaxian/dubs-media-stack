@@ -9,8 +9,9 @@ import studio_order as so
 import upgrades
 
 STUDIOS=json.loads((_dubs_env.REPO/'studios.json').read_text())
+STUDIOS.sort(key=lambda s:s['name']==so.CATCHALL)
 N=len(STUDIOS)-1  # named studios; the catch-all is the last catalog entry
-TOP=int(100*1.5**(N-1))
+TOP=1 << (N-1)
 
 class Sonarr:
  def __init__(self,legacy=True,catchall=False):
@@ -84,9 +85,9 @@ class OrderTests(unittest.TestCase):
    for old,new in zip(before,self.arr.profiles):
     if old['id'] not in ({7,8,9} if legacy else {7,17,8,9}):self.assertEqual(old,new);continue
     for key in old:
-     if key!='formatItems':self.assertEqual(old[key],new[key])
+     if key not in ('formatItems','minFormatScore'):self.assertEqual(old[key],new[key])
     for a,b in zip(old['formatItems'],new['formatItems']):
-     if a['format']>=50:self.assertEqual(a,b)
+     if a['format']>=50 and a['format'] not in (50,52):self.assertEqual(a,b)
    self.assertEqual(so.effective(STUDIOS),order)
    # The only mutations were profile PUTs, no searches, series updates or downloads.
    self.assertTrue(all(path.startswith('qualityprofile/') for path,method,_ in self.arr.calls if method!='GET'))
@@ -130,8 +131,8 @@ class OrderTests(unittest.TestCase):
   cached=copy.deepcopy(STUDIOS);order=self.names.copy();order.insert(0,order.pop(5))
   so.submit(STUDIOS,order);so.reconcile(self.m)
   # A fresh interpreter reads confirmed state, not a process cache.
-  code="import json,studio_order; print(json.dumps(studio_order.effective(json.load(open('studios.json'))),ensure_ascii=False))"
-  env=dict(os.environ,PYTHONPATH=str(_dubs_env.SRC))
+  code="import os,json,studio_order; print(json.dumps(studio_order.effective(json.loads(os.environ['DUBS_TEST_STUDIOS'])),ensure_ascii=False))"
+  env=dict(os.environ,PYTHONPATH=str(_dubs_env.SRC),DUBS_TEST_STUDIOS=json.dumps(STUDIOS,ensure_ascii=False))
   self.assertEqual(json.loads(subprocess.check_output([sys.executable,'-c',code],cwd=_dubs_env.REPO,env=env)),order)
   self.assertEqual(cached,STUDIOS)
   self.m.load=lambda *a:{'1':{'studio':1,'mode':'fallback'}}
@@ -160,7 +161,7 @@ class OrderTests(unittest.TestCase):
   next(i for p in self.arr.profiles if p['id']==7 for i in p['formatItems'] if i['format']==2)['score']=0
   so.reconcile(self.m)
   self.assertEqual(so.view(STUDIOS)['state'],'applied')
-  self.assertEqual(next(i['score'] for p in self.arr.profiles if p['id']==7 for i in p['formatItems'] if i['format']==2),100)
+  self.assertEqual(next(i['score'] for p in self.arr.profiles if p['id']==7 for i in p['formatItems'] if i['format']==2),1)
  def test_catchall_excludes_every_named_studio_and_requires_russian(self):
   specs=so.catchall_payload(STUDIOS)['specifications']
   exclusions=[s for s in specs if s['negate'] and s['required']]
@@ -218,6 +219,27 @@ class OrderTests(unittest.TestCase):
   self.m.ROLE='web'
   with self.assertRaises(PermissionError):so.reconcile(self.m)
   self.assertEqual(self.arr.calls,[])
+ def test_migration_keeps_selected_studio_and_enforces_new_threshold(self):
+  import voice_scores
+  order=self.names.copy()
+  plan=so.plan(STUDIOS,self.arr.profiles,self.arr.formats,order,rt.settings()['veto_format'])
+  by_id={p['id']:p for p in plan['profiles']}
+  strict=by_id[9]
+  self.assertEqual(strict['minFormatScore'],voice_scores.PERSONAL_BONUS+1)
+  self.assertEqual(next(x['score'] for x in strict['formatItems'] if x['format']==52),voice_scores.PERSONAL_BONUS)
+  self.assertEqual(next(x['score'] for x in strict['formatItems'] if x['format']==50),voice_scores.RU_VETO)
+  self.assertEqual(next(x['score'] for x in strict['formatItems'] if x['format']==53),733)
+  fallback=by_id[8]
+  self.assertEqual(fallback['minFormatScore'],100)
+  self.assertEqual(next(x['score'] for x in fallback['formatItems'] if x['format']==52),voice_scores.PERSONAL_BONUS)
+  base=by_id[7]
+  self.assertEqual(base['minFormatScore'],100)
+  self.assertEqual(next(x['score'] for x in base['formatItems'] if x['format']==50),voice_scores.RU_VETO)
+ def test_migration_fails_closed_when_personal_selection_is_ambiguous(self):
+  clone=next(p for p in self.arr.profiles if p['id']==9)
+  next(x for x in clone['formatItems'] if x['format']==52)['score']=0
+  with self.assertRaises(ValueError):
+   so.plan(STUDIOS,self.arr.profiles,self.arr.formats,self.names,rt.settings()['veto_format'])
  def test_safety_veto_fail_closed(self):
   next(i for i in self.arr.profiles[3]['formatItems'] if i['format']==50)['score']=0
   so.submit(STUDIOS,self.names[::-1]);so.reconcile(self.m)

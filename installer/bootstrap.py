@@ -34,7 +34,8 @@ MINIMUM_SEEDERS = 1
 # Panel-created per-studio clones of a Dubs base profile
 # (src/control.py chosen_profile: 'Сериал / база <baseId> / <studio> / mode').
 CLONE_PREFIX = 'Сериал / база '
-CLONE_BONUS = 1000000
+CLONE_BONUS = 1 << 25
+RU_VETO_SCORE = -(1 << 29)
 
 # Common RU-audio markers (in addition to the named studio patterns).
 RU_COMMON = (r'(?:(?<![a-zа-яё0-9])(?:rus(?:sian|sia)?|ru|рус(?:ск(?:ий|ая|ое|ого)?)?|dvo|mvo'
@@ -58,8 +59,8 @@ def ru_evidence_regex(studios):
     would match plain English releases too.
     """
     # Original-with-subtitles is not Russian audio evidence.
-    named = [_strip_flags(s['pattern']) for s in studios[:-1]
-             if s['name'] != 'Оригинал (субтитры)']
+    named = [_strip_flags(s['pattern']) for s in studios
+             if s['name'] not in ('Оригинал (субтитры)', 'Другая русская озвучка')]
     return '(?is)(?:' + '|'.join(named) + '|' + _strip_flags(RU_COMMON) + ')'
 
 
@@ -360,12 +361,12 @@ class Arr:
         refreshed = []
         prefix = CLONE_PREFIX + '%d / ' % base_profile_id
         for profile in self.call('qualityprofile') or []:
-            if not str(profile.get('name', '')).startswith(prefix):
+            if not str(profile.get('name', '')).startswith(prefix) or not str(profile.get('name', '')).endswith((' / только', ' / приоритет')):
                 continue
             items = profile.get('formatItems') or []
             selected = next((fi.get('format') for fi in items
                              if fi.get('name', '').startswith(SERIES_FORMAT_PREFIX)
-                             and (fi.get('score') or 0) >= CLONE_BONUS), None)
+                             and (fi.get('score') or 0) >= 1000000), None)
             for fi in items:
                 fname = fi.get('name', '')
                 if fname.startswith(SERIES_FORMAT_PREFIX):
@@ -374,6 +375,8 @@ class Arr:
                     fi['score'] = base_scores.get(fname, 0)
             updated = dict(profile)
             updated['formatItems'] = items
+            if str(profile['name']).endswith(' / только'):
+                updated['minFormatScore'] = CLONE_BONUS + 1
             self.call('qualityprofile/%d' % profile['id'], 'PUT', updated)
             refreshed.append(profile['name'])
         return refreshed
@@ -426,14 +429,25 @@ def _ru_format_set(studios, veto_name, sonarr_arr):
     sonarr_arr.ensure_custom_format(veto_name, [
         ru_spec(regex, negate=True, required=True),
         language_spec(negate=True, required=True)])
-    scores[veto_name] = -10000000
-    for index, studio in enumerate(studios[:-1]):
+    scores[veto_name] = RU_VETO_SCORE
+    # Catalog indices are stable for legacy numeric preferences; display order
+    # is separate and is reconciled by the operations worker.
+    preferred = [s['name'] for s in studios if s['name'] not in (
+        'Другая русская озвучка', 'Оригинал (субтитры)',
+        'Дубляж (официальный)', 'Дубляж (неофициальный или без подтверждения)')]
+    if 'Дубляж (официальный)' in [s['name'] for s in studios]:
+        preferred.insert(0, 'Дубляж (официальный)')
+    if 'Дубляж (неофициальный или без подтверждения)' in [s['name'] for s in studios]:
+        pos = preferred.index('NewStudio') + 1 if 'NewStudio' in preferred else len(preferred)
+        preferred.insert(pos, 'Дубляж (неофициальный или без подтверждения)')
+    preferred.extend(n for n in ('Другая русская озвучка', 'Оригинал (субтитры)')
+                     if n in [s['name'] for s in studios])
+    score_by_name = {n: (0 if i == len(preferred)-1 else 1 << (len(preferred)-2-i))
+                     for i, n in enumerate(preferred)}
+    for index, studio in enumerate(studios):
         name = 'Озвучка %02d — %s' % (index + 1, studio['name'])
         sonarr_arr.ensure_custom_format(name, [ru_spec(studio['pattern'])])
-        scores[name] = int(100 * 1.5 ** (len(studios) - 2 - index))
-    fallback = 'Озвучка %02d — %s' % (len(studios), studios[-1]['name'])
-    sonarr_arr.ensure_custom_format(fallback, [ru_spec(studios[-1]['pattern'])])
-    scores[fallback] = 0
+        scores[name] = score_by_name[studio['name']]
     for studio in studios:
         name = SERIES_FORMAT_PREFIX + studio['name']
         sonarr_arr.ensure_custom_format(name, [ru_spec(studio['pattern'])])

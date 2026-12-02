@@ -1,0 +1,46 @@
+import json,re,unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+import _dubs_env
+import voice_scores,studio_order,upgrades,online_sources,release_details
+
+class DubPriorityTests(unittest.TestCase):
+ def setUp(self):
+  self.studios=json.loads((_dubs_env.REPO/'studios.json').read_text())
+  self.map={s['name']:s['pattern'] for s in self.studios}
+  self.official='Дубляж (официальный)'
+  self.dub=studio_order.UNCONFIRMED
+  self.order=['Дубляж (официальный)','LostFilm','NewStudio',self.dub,'ColdFilm',studio_order.CATCHALL,'Оригинал (субтитры)']
+ def matches(self,name,text):return bool(re.search(self.map[name],text))
+ def test_dub_recognition(self):
+  for title in ['дубляж (официальный)','Дублированный перевод лицензия','Official DUB']:
+   self.assertTrue(self.matches(self.official,title),title)
+   self.assertFalse(self.matches(self.dub,title),title)
+  for title in ['дубляж','неофициальный дубляж лицензия','Netflix DUB','Дубляж (неофициальный или без подтверждения)']:
+   self.assertFalse(self.matches(self.official,title),title)
+   self.assertTrue(self.matches(self.dub,title),title)
+ def test_scores_bound(self):
+  scores=voice_scores.scores(self.order)
+  self.assertEqual(scores[studio_order.CATCHALL],1)
+  self.assertEqual(scores['Оригинал (субтитры)'],0)
+  for i,name in enumerate(self.order[:-1]):self.assertGreater(scores[name],sum(scores[n] for n in self.order[i+1:]))
+  self.assertGreater(voice_scores.PERSONAL_BONUS,sum(scores.values()))
+  self.assertGreater(-voice_scores.RU_VETO,voice_scores.PERSONAL_BONUS+sum(scores.values())+200)
+ def test_old_order_migration_preserves_existing_order(self):
+  old=[s['name'] for s in self.studios if s['name']!=self.dub]
+  migrated=studio_order.persisted_order(old,self.studios)
+  self.assertEqual([x for x in migrated if x!=self.dub],old)
+  self.assertEqual(migrated.index(self.dub),migrated.index('NewStudio')+1)
+ def test_tracker_description(self):
+  for value,expected in [('Дубляж (официальный)',self.official),('Дубляж (неофициальный или без подтверждения)',self.dub)]:
+   x=release_details.extract('<p>Перевод: '+value+'</p>',self.studios)
+   self.assertIn(expected,x['voices'])
+ def test_online_and_upgrade_selection(self):
+  m=SimpleNamespace(STUDIOS=self.studios,load=lambda *a:{})
+  indices=[next(i for i,s in enumerate(self.studios) if s['name']==n) for n in self.order]
+  with patch.object(studio_order,'indices',return_value=indices):
+   self.assertEqual(upgrades.voice_rank(m,1,'LostFilm дубляж'),1)
+   self.assertEqual(online_sources.voice_choice(m,1,'Дубляж (неофициальный или без подтверждения)'),3)
+   m.load=lambda *a:{'1':{'studio':'ColdFilm','mode':'strict'}}
+   self.assertEqual(upgrades.voice_rank(m,1,'ColdFilm LostFilm'),0)
+   self.assertIsNone(upgrades.voice_rank(m,1,'LostFilm дубляж'))
