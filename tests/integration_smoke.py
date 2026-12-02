@@ -366,7 +366,7 @@ if SMOKE:
                 profile_resolutions(profiles['Dubs RU 1080p'], definitions)))
             self.assertEqual(resolutions1080, [1080])
             scores = self.format_scores(profiles['Dubs RU 2160p'])
-            self.assertEqual(scores[self.veto], -10000000)  # hard RU veto
+            self.assertEqual(scores[self.veto], self.bs.RU_VETO_SCORE)  # hard RU veto
             self.assertGreaterEqual(scores.get('Озвучка 01 — %s' % self.studios[0]['name'], 0), 100)
             veto_formats = [cf for cf in sonarr.call('customformat')
                             if cf['name'] == self.veto]
