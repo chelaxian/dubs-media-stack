@@ -185,14 +185,14 @@ class VerifiedSnapshot(TempCase):
   tracks=self.media['audioTracks']
   self.assertEqual([t['index'] for t in tracks],[1,2,3,4])
   self.assertEqual([t['title'] for t in tracks],['TVShows','WinMedia','Red Head Sound',None])
-  self.assertEqual([t['studio'] for t in tracks],[None,None,'Red Head Sound',None])
+  self.assertEqual([t['studio'] for t in tracks],['TVShows',None,'Red Head Sound',None])
   self.assertEqual([t['codec'] for t in tracks],['ac3','aac','aac','eac3'])
   self.assertEqual([t['channels'] for t in tracks],[6,6,2,6])
   self.assertEqual([t['language'] for t in tracks],['rus','rus','rus','eng'])
   self.assertEqual([t['languageLabel'] for t in tracks],['Русский','Русский','Русский','Английский'])
   self.assertEqual([t['isDefault'] for t in tracks],[True,False,False,False])
   self.assertTrue(all(t['source']=='jellyfin' for t in tracks))
-  self.assertEqual(tracks[0]['label'],'Русский · AC3 · 5.1')
+  self.assertEqual(tracks[0]["label"],"Русский · AC3 · 5.1 · TVShows")
  def test_noisy_title_tags_studio_and_keeps_raw_title(self):
   tracks=self.out[TVDB+':1:3']['localMedia']['audioTracks']
   self.assertEqual(tracks[0]['studio'],'LostFilm')

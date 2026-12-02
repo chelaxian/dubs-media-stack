@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
  def test_strict(self):
   m=self.model({'studio':11,'mode':'strict'});self.assertIsNone(u.voice_rank(m,1,'RHS'));self.assertEqual(u.voice_rank(m,1,'Кураж-Бамбей'),0)
  def test_other_selected(self):
-  m=self.model({'studio':13,'mode':'strict'});self.assertEqual(u.voice_rank(m,1,'Some Russian release'),0);self.assertIsNone(u.voice_rank(m,1,'sndk'))
+  m=self.model({'studio':len(self.studios)-1,'mode':'strict'});self.assertEqual(u.voice_rank(m,1,'Some Russian release'),0);self.assertIsNone(u.voice_rank(m,1,'sndk'))
  def test_no_regression(self):
   self.assertTrue(u.better((2160,0),(1080,8)));self.assertTrue(u.better((1080,0),(1080,8)));self.assertTrue(u.better((2160,8),(1080,8)))
   self.assertFalse(u.better((2160,8),(1080,0)));self.assertFalse(u.better((1080,0),(2160,8)));self.assertFalse(u.better((2160,0),(2160,0)))
