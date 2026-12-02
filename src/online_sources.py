@@ -8,7 +8,7 @@ import requests
 import runtime as rt
 
 NAME='online-sources.json'
-UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 PROVIDERS={'hdrezka':{'title':'HDrezka','base':'https://hdrezka.sb'},'kinogo':{'title':'Kinogo','base':'https://kinogomy.net'}}
 MIN_HEIGHT=720
 BROWSER_PYTHON='/opt/dubs-browser-venv/bin/python'
