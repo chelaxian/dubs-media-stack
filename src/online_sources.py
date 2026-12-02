@@ -250,7 +250,7 @@ def find(m,series,e):
      if not ranked:continue
      rank,voice,_=ranked[0]
      audio=[(name,url) for _,name,url in ranked]
-     found.append({'provider':'kinogo','voice':voice,'voiceRank':rank,'height':st['height'],'label':st['label'],'urls':st['urls'],'video':st['video'],'audio':audio,'page':'','premium':False})
+     found.append({'provider':'kinogo','voice':voice,'voiceRank':rank,'height':st['height'],'label':st['label'],'urls':st['urls'],'video':st['video'],'audio':audio,'proxy':kcfg['proxy'],'page':'','premium':False})
     if browser_ready():
      try:
       for st in p.streams4k(page,e['season'],e['number']):
@@ -284,7 +284,7 @@ def download(cand,dest,progress=None,limit=6*3600):
  For every mirror it tries the direct route first, then the provider proxy (some links are
  geo-blocked), probes the playlist duration up front and rejects results shorter than the playlist
  so a half-served mirror is never imported as a finished episode."""
- hdr=cand.get('headers') or {'Referer':PROVIDERS[cand['provider']]['base']+'/'}
+ hdr=cand.get('headers') or {'Referer':'https://api.ortified.ws/' if cand['provider']=='kinogo' else PROVIDERS[cand['provider']]['base']+'/'}
  routes=[None]+([cand['proxy']] if cand.get('proxy') else [])
  last='нет доступных зеркал'
  for url in cand['urls']:
