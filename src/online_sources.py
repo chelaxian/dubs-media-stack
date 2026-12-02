@@ -206,7 +206,11 @@ def voice_choice(m,sid,name):
  order=studio_order.indices(m.STUDIOS);selected=rt.resolve_studio(m.STUDIOS,prefs.get('studio'))
  if selected is not None:order.remove(selected);order.insert(0,selected)
  other=next(i for i,s in enumerate(m.STUDIOS) if s['name']==studio_order.CATCHALL)
- if re.search(r'оригинал|original|субтит',low):return None
+ if re.search(r'оригинал|original|субтит',low):
+  # A per-series choice of subtitle-only original is explicit authorization.
+  # The generic default still excludes untranslated originals.
+  if selected is not None and m.STUDIOS[selected]['name']=='Оригинал (субтитры)' and re.search(m.STUDIOS[selected]['pattern'],name,re.I):return 0
+  return None
  hits=[i for i in order if i!=other and (re.search(m.STUDIOS[i]['pattern'],name,re.I) or m.STUDIOS[i]['name'].lower() in low)]
  if not hits:hits=[other]
  if prefs.get('mode')=='strict' and selected is not None and selected not in hits:return None

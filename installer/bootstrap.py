@@ -34,7 +34,8 @@ MINIMUM_SEEDERS = 1
 # Panel-created per-studio clones of a Dubs base profile
 # (src/control.py chosen_profile: 'Сериал / база <baseId> / <studio> / mode').
 CLONE_PREFIX = 'Сериал / база '
-CLONE_BONUS = 1000000
+CLONE_BONUS = 1 << 29
+RU_VETO_SCORE = -(1 << 30)
 
 # Common RU-audio markers (in addition to the named studio patterns).
 RU_COMMON = (r'(?:(?<![a-zа-яё0-9])(?:rus(?:sian|sia)?|ru|рус(?:ск(?:ий|ая|ое|ого)?)?|dvo|mvo'
@@ -53,13 +54,13 @@ def _strip_flags(pattern):
 def ru_evidence_regex(studios):
     """Union of named-studio patterns + common RU markers.
 
-    studios[-1] is the negative catch-all fallback ("everything else russian")
-    and is deliberately NOT evidence: its pattern matches by exclusion, so it
-    would match plain English releases too.
+    The negative catch-all and subtitle-only original are not RU evidence.
+    Generic dub markers alone do not establish the language of a track.
     """
     # Original-with-subtitles is not Russian audio evidence.
-    named = [_strip_flags(s['pattern']) for s in studios[:-1]
-             if s['name'] != 'Оригинал (субтитры)']
+    named = [_strip_flags(s['pattern']) for s in studios
+             if s['name'] not in ('Оригинал (субтитры)', 'Другая русская озвучка',
+                                  'Дубляж (официальный)', 'Дубляж (неофициальный или без подтверждения)')]
     return '(?is)(?:' + '|'.join(named) + '|' + _strip_flags(RU_COMMON) + ')'
 
 
@@ -360,12 +361,15 @@ class Arr:
         refreshed = []
         prefix = CLONE_PREFIX + '%d / ' % base_profile_id
         for profile in self.call('qualityprofile') or []:
-            if not str(profile.get('name', '')).startswith(prefix):
+            if not str(profile.get('name', '')).startswith(prefix) or not str(profile.get('name', '')).endswith((' / только', ' / приоритет')):
                 continue
             items = profile.get('formatItems') or []
-            selected = next((fi.get('format') for fi in items
-                             if fi.get('name', '').startswith(SERIES_FORMAT_PREFIX)
-                             and (fi.get('score') or 0) >= CLONE_BONUS), None)
+            selected_formats = [fi.get('format') for fi in items
+                                if fi.get('name', '').startswith(SERIES_FORMAT_PREFIX)
+                                and (fi.get('score') or 0) >= 1000000]
+            if len(selected_formats) != 1:
+                raise ArrError('Cannot safely migrate ambiguous per-series voice profile')
+            selected = selected_formats[0]
             for fi in items:
                 fname = fi.get('name', '')
                 if fname.startswith(SERIES_FORMAT_PREFIX):
@@ -374,6 +378,8 @@ class Arr:
                     fi['score'] = base_scores.get(fname, 0)
             updated = dict(profile)
             updated['formatItems'] = items
+            if str(profile['name']).endswith(' / только'):
+                updated['minFormatScore'] = CLONE_BONUS + 1
             self.call('qualityprofile/%d' % profile['id'], 'PUT', updated)
             refreshed.append(profile['name'])
         return refreshed
@@ -406,16 +412,45 @@ def _managed_base_format(name, veto_format):
             or name == veto_format or name.startswith('Озвучка '))
 
 
+def default_studio_order(studios):
+    """Default display order; catalog order stays stable for numeric preferences."""
+    names = [s['name'] for s in studios]
+    placed = ('Дубляж (официальный)', 'TVOЁ', 'TVShows', 'NewStudio',
+              'Дубляж (неофициальный или без подтверждения)', 'Syncmer',
+              'Jaskier', 'Octopus', 'Другая русская озвучка', 'Оригинал (субтитры)')
+    order = [n for n in names if n not in placed]
+    def insert(name, anchor=None, before=False):
+        if name not in names:
+            return
+        pos = order.index(anchor) + (0 if before else 1) if anchor in order else len(order)
+        order.insert(pos, name)
+    if placed[0] in names:
+        order.insert(0, placed[0])
+    insert('TVOЁ', 'Viruse Project', before=True)
+    insert('TVShows', 'Viruse Project', before=True)
+    insert('NewStudio', 'Viruse Project')
+    insert('Дубляж (неофициальный или без подтверждения)', 'NewStudio')
+    insert('Syncmer', 'ColdFilm', before=True)
+    insert('Jaskier', 'ColdFilm', before=True)
+    insert('Octopus', 'ColdFilm')
+    for name in ('Другая русская озвучка', 'Оригинал (субтитры)'):
+        if name in names:
+            order.append(name)
+    if len(order) != len(names) or len(set(order)) != len(names) or len(order) > 23:
+        raise ArrError('Studio catalog cannot be scored safely')
+    return order
+
+
 def _ru_format_set(studios, veto_name, sonarr_arr):
     """Create the RU evidence/veto + per-studio + per-series format families.
 
     Scores (on Dubs profiles):
       RU evidence title  +100   RU evidence language +100
-      Озвучка NN — <name>       int(100*1.5**(n-2-index)) (named studios, best first)
-      Другая русская озвучка    0 (fallback)
-      Выбор сериала — <name>    0 in base; chosen_profile grants the
-                                selected one +1000000 (strict min 1000001)
-      veto (no RU at all)       -10000000
+      Озвучка NN — <name>       superincreasing scores in preference order
+      Другая русская озвучка    1 in the default order
+      Оригинал (субтитры)       0 in the default order
+      Выбор сериала — <name>    0 in base; selected clone gets CLONE_BONUS
+      veto (no RU at all)       RU_VETO_SCORE
     """
     regex = ru_evidence_regex(studios)
     scores = {}
@@ -426,14 +461,17 @@ def _ru_format_set(studios, veto_name, sonarr_arr):
     sonarr_arr.ensure_custom_format(veto_name, [
         ru_spec(regex, negate=True, required=True),
         language_spec(negate=True, required=True)])
-    scores[veto_name] = -10000000
-    for index, studio in enumerate(studios[:-1]):
+    scores[veto_name] = RU_VETO_SCORE
+    # Catalog indices are stable for legacy numeric preferences; display order
+    # is separate and is reconciled by the operations worker.
+    preferred = default_studio_order(studios)
+    score_by_name = {n: (0 if i == len(preferred)-1 else 1 if i == len(preferred)-2
+                         else 202 << (len(preferred)-3-i))
+                     for i, n in enumerate(preferred)}
+    for index, studio in enumerate(studios):
         name = 'Озвучка %02d — %s' % (index + 1, studio['name'])
         sonarr_arr.ensure_custom_format(name, [ru_spec(studio['pattern'])])
-        scores[name] = int(100 * 1.5 ** (len(studios) - 2 - index))
-    fallback = 'Озвучка %02d — %s' % (len(studios), studios[-1]['name'])
-    sonarr_arr.ensure_custom_format(fallback, [ru_spec(studios[-1]['pattern'])])
-    scores[fallback] = 0
+        scores[name] = score_by_name[studio['name']]
     for studio in studios:
         name = SERIES_FORMAT_PREFIX + studio['name']
         sonarr_arr.ensure_custom_format(name, [ru_spec(studio['pattern'])])
