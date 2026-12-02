@@ -60,7 +60,8 @@ def ru_evidence_regex(studios):
     """
     # Original-with-subtitles is not Russian audio evidence.
     named = [_strip_flags(s['pattern']) for s in studios
-             if s['name'] not in ('Оригинал (субтитры)', 'Другая русская озвучка')]
+             if s['name'] not in ('Оригинал (субтитры)', 'Другая русская озвучка',
+                                  'Дубляж (официальный)', 'Дубляж (неофициальный или без подтверждения)')]
     return '(?is)(?:' + '|'.join(named) + '|' + _strip_flags(RU_COMMON) + ')'
 
 

@@ -31,10 +31,24 @@ class DubPriorityTests(unittest.TestCase):
   migrated=studio_order.persisted_order(old,self.studios)
   self.assertEqual([x for x in migrated if x!=self.dub],old)
   self.assertEqual(migrated.index(self.dub),migrated.index('NewStudio')+1)
+ def test_english_dub_does_not_count_as_russian(self):
+  from installer.bootstrap import ru_evidence_regex
+  pattern=ru_evidence_regex(self.studios)
+  self.assertFalse(re.search(pattern,'Example S01E01 1080p WEB-DL English DUB'))
+  self.assertFalse(re.search(pattern,'Example S01E01 1080p WEB-DL English official DUB'))
+  self.assertTrue(re.search(pattern,'Example S01E01 1080p WEB-DL RUS DUB'))
+  self.assertTrue(re.search(pattern,'Пример S01E01 дубляж'))
  def test_tracker_description(self):
   for value,expected in [('Дубляж (официальный)',self.official),('Дубляж (неофициальный или без подтверждения)',self.dub)]:
    x=release_details.extract('<p>Перевод: '+value+'</p>',self.studios)
    self.assertIn(expected,x['voices'])
+ def test_tracker_generic_english_dub_does_not_create_russian_evidence(self):
+  x=release_details.extract('<p>Audio: English DUB</p>',self.studios)
+  self.assertFalse(x['russian'])
+  self.assertNotIn(self.dub,x['voices'])
+  x=release_details.extract('<p>Audio: Russian DUB</p>',self.studios)
+  self.assertTrue(x['russian'])
+  self.assertIn(self.dub,x['voices'])
  def test_online_and_upgrade_selection(self):
   m=SimpleNamespace(STUDIOS=self.studios,load=lambda *a:{})
   indices=[next(i for i,s in enumerate(self.studios) if s['name']==n) for n in self.order]
