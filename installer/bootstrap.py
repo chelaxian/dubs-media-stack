@@ -54,9 +54,8 @@ def _strip_flags(pattern):
 def ru_evidence_regex(studios):
     """Union of named-studio patterns + common RU markers.
 
-    studios[-1] is the negative catch-all fallback ("everything else russian")
-    and is deliberately NOT evidence: its pattern matches by exclusion, so it
-    would match plain English releases too.
+    The negative catch-all and subtitle-only original are not RU evidence.
+    Generic dub markers alone do not establish the language of a track.
     """
     # Original-with-subtitles is not Russian audio evidence.
     named = [_strip_flags(s['pattern']) for s in studios
@@ -418,11 +417,11 @@ def _ru_format_set(studios, veto_name, sonarr_arr):
 
     Scores (on Dubs profiles):
       RU evidence title  +100   RU evidence language +100
-      Озвучка NN — <name>       int(100*1.5**(n-2-index)) (named studios, best first)
-      Другая русская озвучка    0 (fallback)
-      Выбор сериала — <name>    0 in base; chosen_profile grants the
-                                selected one +1000000 (strict min 1000001)
-      veto (no RU at all)       -10000000
+      Озвучка NN — <name>       superincreasing scores in preference order
+      Другая русская озвучка    1 in the default order
+      Оригинал (субтитры)       0 in the default order
+      Выбор сериала — <name>    0 in base; selected clone gets CLONE_BONUS
+      veto (no RU at all)       RU_VETO_SCORE
     """
     regex = ru_evidence_regex(studios)
     scores = {}
