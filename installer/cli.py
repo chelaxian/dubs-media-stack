@@ -599,8 +599,8 @@ def cmd_install(args):
     for item in system.ensure_docker_deps():
         print('installed: %s' % item)
     # 2. Runtime deps for panel/automations/doctor.
-    system.apt_install(['python3-requests', 'python3-yaml', 'curl'], did, ver)
-    print('installed: python3-requests python3-yaml curl')
+    system.apt_install(['python3-requests', 'python3-socks', 'python3-yaml', 'curl'], did, ver)
+    print('installed: python3-requests python3-socks python3-yaml curl')
     # Optional: ffmpeg + headless Chromium for online-cinema sources. Best effort: a failure here
     # only disables the optional Kinogo 4K resolver, never the install.
     try:
