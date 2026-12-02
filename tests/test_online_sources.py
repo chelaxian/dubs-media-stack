@@ -102,6 +102,18 @@ class Kinogo4kTests(Env):
   self.assertFalse(f.run_job(job)['ok'])
 
 class HlsTests(unittest.TestCase):
+ def test_segment_retries_truncation_and_returns_complete_data(self):
+  import online_hls as h
+  short=types.SimpleNamespace(content=b'ab',headers={'Content-Length':'4'})
+  complete=types.SimpleNamespace(content=b'abcd',headers={'Content-Length':'4'})
+  with patch.object(h,'_get',side_effect=[short,complete]) as get, patch.object(h.time,'sleep'):
+   self.assertEqual(h._segment(None,'https://cdn.example/segment',{},None),b'abcd')
+  self.assertEqual(get.call_count,2)
+ def test_segment_propagates_expired_token_without_retry(self):
+  import online_hls as h
+  with patch.object(h,'_get',side_effect=h.Expired('expired')) as get, patch.object(h.time,'sleep') as sleep:
+   with self.assertRaises(h.Expired):h._segment(None,'https://cdn.example/segment',{},None)
+  self.assertEqual(get.call_count,1);sleep.assert_not_called()
  def test_parse_playlist_reads_init_and_durations(self):
   import online_hls as h
   txt='\n'.join(['#EXTM3U','#EXT-X-MAP:URI="init.mp4"','#EXTINF:4.0,','seg-1.m4s','#EXTINF:3.5,','seg-2.m4s','#EXT-X-ENDLIST'])

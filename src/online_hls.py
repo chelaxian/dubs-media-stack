@@ -25,6 +25,24 @@ def _get(sess,url,hdr,proxy,timeout=40):
  r.raise_for_status()
  return r
 
+def _segment(sess,url,hdr,proxy,attempts=4):
+ """Retry transient segment failures without accepting a truncated response."""
+ for attempt in range(attempts):
+  try:
+   response=_get(sess,url,hdr,proxy,timeout=60)
+   data=response.content
+   # Content-Length refers to the encoded representation, before requests decoding.
+   length=response.headers.get('Content-Length')
+   if length and not response.headers.get('Content-Encoding') and len(data)!=int(length):
+    raise requests.exceptions.ChunkedEncodingError('incomplete HLS segment')
+   if not data:raise requests.exceptions.ChunkedEncodingError('empty HLS segment')
+   return data
+  except Expired:
+   raise
+  except (requests.RequestException,ValueError):
+   if attempt+1==attempts:raise
+   time.sleep(min(2**attempt,4))
+
 def parse_playlist(text,base):
  """Return (init_url_or_None, [(segment_url, seconds)]) for a media playlist."""
  init=None;segs=[];dur=0.0
@@ -102,10 +120,10 @@ def run(resolve,dest,proxy='',limit=6*3600,workers=4,max_refresh=15):
     while k<len(segs):
      if time.time()>deadline:raise RuntimeError('превышено время загрузки')
      batch=segs[k:k+BATCH]
-     futs=[pool.submit(_get,sess,u,hdr,route,60) for u,_ in batch]
+     futs=[pool.submit(_segment,sess,u,hdr,route) for u,_ in batch]
      failed=None
      for f in futs:
-      try:data=f.result().content
+      try:data=f.result()
       except Expired as exc:failed=exc;break
       proc.stdin.write(data);k+=1
      if failed:raise failed
