@@ -93,11 +93,16 @@ def run(resolve,dest,proxy='',limit=6*3600,workers=4,max_refresh=15):
  sess=requests.Session();sess.trust_env=False;pool=ThreadPoolExecutor(workers)
  use_proxy=False;level=None;segs=None;k=0;refreshes=0;stalled=0;proc=None
  def resolve_route(preferred):
-  try:return preferred,resolve(preferred)
-  except RuntimeError:
-   if not proxy:raise
-   alternate=not preferred
-   return alternate,resolve(alternate)
+  # Retain partial data during transient browser failures, with bounded retries.
+  routes=(preferred,not preferred) if proxy else (False,)
+  for attempt in range(3):
+   for route in routes:
+    try:return route,resolve(route)
+    except RuntimeError as exc:last=exc
+   if attempt==2 or time.time()>=deadline:raise last
+   delay=min(10*(2**attempt),max(0,deadline-time.time()))
+   logging.info('online hls: browser unavailable; retry in %d seconds',delay)
+   time.sleep(delay)
  try:
   use_proxy,res=resolve_route(use_proxy)
   while True:

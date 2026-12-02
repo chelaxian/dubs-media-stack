@@ -150,6 +150,17 @@ class HlsTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as tmp, patch.object(h,'_pick',side_effect=RuntimeError('stop')), patch.object(h.time,'sleep'):
    with self.assertRaises(RuntimeError):h.run(resolve,str(Path(tmp)/'video.mkv'),proxy='http://proxy:1')
   self.assertEqual(calls[:2],[False,True])
+ def test_browser_resolution_retries_after_transient_failures(self):
+  import online_hls as h
+  calls=[]
+  def resolve(route):
+   calls.append(route)
+   if len(calls)<3:raise RuntimeError('player temporarily unavailable')
+   return {'candidates':[(2160,'https://cdn.example/master')],'headers':{},'route':None}
+  with tempfile.TemporaryDirectory() as tmp, patch.object(h,'_pick',side_effect=RuntimeError('stop')), patch.object(h.time,'sleep') as sleep:
+   with self.assertRaises(RuntimeError):h.run(resolve,str(Path(tmp)/'video.mkv'),proxy='http://proxy:1')
+  self.assertEqual(calls[:3],[False,True,False])
+  self.assertTrue(sleep.called)
  def test_pick_uses_only_route_that_issued_link(self):
   import online_hls as h
   calls=[]
