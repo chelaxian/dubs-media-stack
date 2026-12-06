@@ -36,6 +36,20 @@ class WatchedSourcesTests(unittest.TestCase):
     result=ws.clean(m,{7:{'show_id':70,'episodes':{(1,1)}}})
    self.assertFalse(paths[0].exists());self.assertTrue(paths[1].exists());self.assertTrue(paths[2].exists());self.assertFalse(old.exists())
    self.assertIn(('torrent-set',{'ids':[4],'files-unwanted':[0]}),calls);self.assertEqual(len(result['files']),1)
+ def test_last_selected_file_is_not_verified_or_restarted(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d)/'torrent'; job='a'*32; folder=root/'complete/tv/Panel'/job;folder.mkdir(parents=True)
+   video=folder/'Show.S01E01.mkv';video.write_bytes(b'1')
+   torrent={'id':4,'hashString':'c'*40,'status':4,'downloadDir':'/downloads/complete/tv/Panel/'+job,'files':[{'name':video.name}],'fileStats':[{'wanted':True}]}
+   worker=Path(d)/'worker';worker.mkdir();(worker/'managed-downloads.json').write_text(json.dumps({'c'*40:{'episodes':[{'job':job,'state':'done','video':0,'episode':{'seriesId':7,'showId':70,'season':1,'number':1}}]}}));calls=[]
+   def rpc(method,args):
+    calls.append(method);return {'torrents':[torrent]} if method=='torrent-get' else {}
+   def fp(p):
+    st=p.stat();return [st.st_dev,st.st_ino,st.st_size]
+   m=types.SimpleNamespace(episodes=episodes,WORKER_STATE=worker,trpc=rpc,safe_path=lambda p,r:Path(p),fingerprint=fp,unlink_media=lambda p,expected:p.unlink())
+   with patch.object(ws.rt,'media_paths',return_value={'torrent_host':str(root),'downloads':'/downloads'}):
+    ws.clean(m,{7:{'show_id':70,'episodes':{(1,1)}}})
+   self.assertEqual(calls,['torrent-get','torrent-stop','torrent-set']);self.assertFalse(video.exists())
  def test_wrong_identity_skips_and_live_job_directories_are_preserved(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'torrent'; panel=root/'complete/tv/Panel';job='a'*32; folder=panel/job;folder.mkdir(parents=True)
