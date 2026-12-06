@@ -119,9 +119,12 @@ def clean(m, watched_by_series, dry=False):
             for _, path, fingerprint, size in targets:
                 m.unlink_media(path, fingerprint)
                 removed.append({'path': str(path), 'bytes': size})
-            m.trpc('torrent-verify', {'ids': [torrent['id']]})
-            if active:
-                if any(s.get('wanted') for i, s in enumerate(stats) if i not in indexes):
+            remaining = any(s.get('wanted') for i, s in enumerate(stats) if i not in indexes)
+            # Transmission reports missing local data when no files remain
+            # selected. There is then no bitmap to verify or transfer to resume.
+            if remaining:
+                m.trpc('torrent-verify', {'ids': [torrent['id']]})
+                if active:
                     m.trpc('torrent-start', {'ids': [torrent['id']]})
         except Exception as exc:
             errors.append({'torrent': torrent.get('id'), 'error': type(exc).__name__})
