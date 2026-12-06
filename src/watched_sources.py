@@ -32,7 +32,11 @@ def _prune_empty(root, managed, torrents):
     protected = {t.get('downloadDir', '').rstrip('/').rsplit('/', 1)[-1] for t in torrents}
     jobs = {}
     for entry in managed.values():
+        if not isinstance(entry, dict):
+            continue
         for member in entry.get('episodes') or []:
+            if not isinstance(member, dict):
+                continue
             job = member.get('job')
             if isinstance(job, str) and re.fullmatch(r'[0-9a-f]{32}', job):
                 jobs.setdefault(job, []).append(member.get('state'))
@@ -72,11 +76,15 @@ def clean(m, watched_by_series, dry=False):
     removed = []
     errors = []
     for digest, entry in managed.items():
+        if not isinstance(entry, dict):
+            continue
         torrent = by_hash.get(str(digest).lower())
         if not torrent or not torrent.get('downloadDir', '').startswith(prefix):
             continue
         members = entry.get('episodes') or []
-        identities = {(x.get('episode', {}).get('seriesId'), x.get('episode', {}).get('showId')) for x in members}
+        if not members or any(not isinstance(x, dict) or not isinstance(x.get('episode'), dict) for x in members):
+            continue
+        identities = {(x['episode'].get('seriesId'), x['episode'].get('showId')) for x in members}
         if len(identities) != 1:
             continue
         sid, show_id = next(iter(identities))
