@@ -72,7 +72,7 @@ class Tests(unittest.TestCase):
    def rpc(method,params,token):return ([{'id':i,'watchDate':'2026-01-01'} for i in ([1,2] if all_watched else [1])] if method=='profile.Episodes' else detail)
    original=m.Path
    def path(raw):return mapping if str(raw)==str(mapping) else original(raw)
-   with patch.object(m,'STATE',state),patch.object(m,'WORKER_STATE',state),patch.object(m,'Path',side_effect=path),patch.object(m,'api',side_effect=api) as calls,patch.object(m,'verify_token'),patch.object(m,'myrpc',side_effect=rpc),patch.object(m,'safe_path',return_value=p),patch.object(m,'source_copy',return_value=None),patch.object(m.time,'sleep'),patch.object(m.rt,'storage_ready',return_value=(True,'fixture')),patch.object(m.rt,'cleanup_enabled',return_value=True),patch.object(m.rt,'feed_state_root',return_value=state):
+   with patch.object(m,'STATE',state),patch.object(m,'WORKER_STATE',state),patch.object(m,'Path',side_effect=path),patch.object(m,'api',side_effect=api) as calls,patch.object(m,'verify_token'),patch.object(m,'myrpc',side_effect=rpc),patch.object(m,'safe_path',return_value=p),patch.object(m,'source_copy',return_value=None),patch.object(m.watched_sources,'clean',return_value={'files':[],'errors':[]}),patch.object(m.time,'sleep'),patch.object(m.rt,'storage_ready',return_value=(True,'fixture')),patch.object(m.rt,'cleanup_enabled',return_value=True),patch.object(m.rt,'feed_state_root',return_value=state):
     m.cleanup(dry=dry);return [(c.args[0],c.args[1] if len(c.args)>1 else 'GET') for c in calls.call_args_list]
  def test_shared_file_not_all_watched(self):self.assertNotIn(('episodefile/9','DELETE'),self.cleanup_fixture(False))
  def test_all_watched_deletes(self):
