@@ -63,8 +63,10 @@ static XCUIApplication *springboard(void){return [[XCUIApplication alloc]initWit
  [self waitForExpectationsWithTimeout:5 handler:nil];
  // Wait for the real selected server after asynchronous website-data removal
  // and preference commit before opening notification settings.
+ XCUIElement *serverMarker=app.staticTexts[[NSString stringWithFormat:@"Текущий сервер: %@",normalized]];
+ XCTAssertTrue([serverMarker waitForExistenceWithTimeout:60],@"New server fixture did not load");
  XCUIElement *settings=app.links[@"Изменить адрес веб-панели"];
- XCTAssertTrue([settings waitForExistenceWithTimeout:60]);
+ XCTAssertTrue([settings waitForExistenceWithTimeout:10]);
  [settings tap];XCTAssertTrue([field waitForExistenceWithTimeout:5]);XCTAssertEqualObjects(field.value,normalized);
  [app.buttons[@"Отмена"] tap];
  if(app.alerts.count){XCUIElement *ok=app.alerts.buttons[@"ОК"];if(ok.exists)[ok tap];}
