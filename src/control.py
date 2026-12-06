@@ -16,6 +16,7 @@ import notifications
 import players
 import studio_order
 import watch_settings
+import watched_sources
 import schedule_settings
 import recovery_settings
 import online_sources
@@ -392,7 +393,7 @@ def cleanup(dry=False):
   save('cleanup-status.json',{'time':time.time(),'state':'Хранилище не готово ('+reason+'); удаление не выполнялось'});return
  auth=load('myshows-auth.json',{});token=auth.get('token')
  if not token:save('cleanup-status.json',{'time':time.time(),'state':'Нужно подключить MyShows; удаление не выполнялось'});return
- verify_token(token);deleted=[];errors=[];verify_ids=[]
+ verify_token(token);deleted=[];errors=[];verify_ids=[];watched_by_series={}
  # Include every verified previously mapped show, even if moved from watching to completed.
  mapping=json.loads((rt.feed_state_root()/'mapping.json').read_text());series={s['tvdbId']:s for s in api('series')}
  for mid,m in mapping.items():
@@ -406,6 +407,7 @@ def cleanup(dry=False):
    expected=m.get('ImdbId');actual=detail.get('imdbId')
    if not expected or not actual or int(expected.removeprefix('tt'))!=int(str(actual).removeprefix('tt')):raise ValueError('IMDb не совпадает / отсутствует')
    matched=match_watched(detail,watched,eps);seen={e['id'] for e in matched}
+   watched_by_series[sr['id']]={'show_id':int(mid),'episodes':{(e['seasonNumber'],e['episodeNumber']) for e in matched}}
    to_unmonitor=[e['id'] for e in matched if e.get('monitored')]
    if to_unmonitor and not dry:
     with watch_settings.deletion_guard() as allowed:
@@ -438,6 +440,16 @@ def cleanup(dry=False):
     deleted.append(record)
   except Exception as e:errors.append({'series':sr['title'],'error':type(e).__name__});logging.warning('Cleanup skipped series %s: %s',sr['id'],type(e).__name__)
   time.sleep(.3)
+ try:
+  with watch_settings.deletion_guard() as allowed:
+   if allowed:
+    source_result=watched_sources.clean(sys.modules[__name__],watched_by_series,dry=dry)
+    errors.extend({'series':'Источник Transmission '+str(error['torrent']),'error':error['error']} for error in source_result['errors'])
+    for record in source_result['files']:
+     deleted.append({'source':record['path'],'bytes':record['bytes']})
+ except Exception as e:
+  errors.append({'series':'Источники Transmission','error':type(e).__name__})
+  logging.warning('Watched source cleanup skipped: %s',type(e).__name__)
  if not dry:
   # Complete only source removals recorded after all safeguards and before the library delete.
   pending=load('pending-sources.json',[]);remaining=[]

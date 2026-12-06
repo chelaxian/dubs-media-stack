@@ -7,7 +7,6 @@ this pass covers ordinary imports and stale duplicates left by earlier runs.
 import logging
 import os
 import re
-import shutil
 import stat
 import time
 from pathlib import Path
@@ -63,17 +62,16 @@ def _remove_orphaned_job(m, entry):
     if root.is_symlink() or not root.is_dir():
         entry['sourceOrphanCleanedAt'] = time.time()
         return []
-    removed = []
-    for path in root.rglob('*'):
-        if path.is_file():
-            removed.append({'torrent': job, 'path': str(path), 'bytes': path.stat().st_size})
-    try:
-        shutil.rmtree(root)
+    # No torrent metadata remains to prove the identity of every file. Remove
+    # empty directories only; preserve any content, including cancelled jobs.
+    for current, dirs, files in os.walk(root, topdown=False, followlinks=False):
+        try:
+            os.rmdir(current)
+        except OSError:
+            pass
+    if not root.exists():
         entry['sourceOrphanCleanedAt'] = time.time()
-        return removed
-    except OSError as exc:
-        logging.warning('Orphan source directory cleanup deferred: %s', type(exc).__name__)
-        return []
+    return []
 
 
 def _episode_key(path):
