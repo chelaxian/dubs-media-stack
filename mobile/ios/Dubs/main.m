@@ -375,7 +375,10 @@ static __weak PanelController *activePanel;
 - (void)loadPanelURL:(NSURL *)url{
 #if DEBUG
  if([NSProcessInfo.processInfo.arguments containsObject:@"--dubs-settings-fixture"]){
-  NSString *html=@"<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><h1>Настройки</h1><section id='settings'><h2>Клиент</h2><div id='events-panel'></div></section>";
+  // Expose the loaded fixture's actual origin so UI tests cannot mistake the
+  // previous page for the new server while website-data removal is in flight.
+  NSString *origin=[[[url.absoluteString stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"] stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"] stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
+  NSString *html=[NSString stringWithFormat:@"<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><h1>Настройки</h1><p>Текущий сервер: %@</p><section id='settings'><h2>Клиент</h2><div id='events-panel'></div></section>",origin];
   [self.web loadHTMLString:html baseURL:url];return;
  }
 #endif

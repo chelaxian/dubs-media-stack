@@ -56,8 +56,10 @@
  [self waitForExpectationsWithTimeout:5 handler:nil];
  // Observe the selected server only after asynchronous website-data removal
  // and preference commit. Predicate evaluation performs no UI actions.
+ XCUIElement *serverMarker=app.staticTexts[[NSString stringWithFormat:@"Текущий сервер: %@",normalized]];
+ XCTAssertTrue([serverMarker waitForExistenceWithTimeout:60],@"New server fixture did not load");
  XCUIElement *settings=app.links[@"Изменить адрес веб-панели"];
- XCTAssertTrue([settings waitForExistenceWithTimeout:60]);
+ XCTAssertTrue([settings waitForExistenceWithTimeout:10]);
  [settings tap];XCTAssertTrue([field waitForExistenceWithTimeout:5]);XCTAssertEqualObjects(field.value,normalized);
  [app.buttons[@"Отмена"] tap];
  [app terminate];[app launch];
