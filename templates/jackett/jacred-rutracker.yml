@@ -1,0 +1,81 @@
+---
+id: jacred-rutracker
+name: RuTracker (JacRed)
+description: "RuTracker releases from a public JacRed mirror (no account, magnet links)"
+language: ru-RU
+type: public
+encoding: UTF-8
+links:
+  - https://jr.maxvol.pro/
+
+caps:
+  categorymappings:
+    - {id: tvshow, cat: TV, desc: TV}
+    - {id: movie, cat: Movies, desc: Movies}
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+    movie-search: [q]
+
+settings: []
+
+search:
+  paths:
+    - path: api/v1.0/torrents
+      response:
+        type: json
+  inputs:
+    search: "{{ if .Keywords }}{{ .Keywords }}{{ else }}2026{{ end }}"
+  keywordsfilters:
+    - name: re_replace
+      args: ["(?i)\\b(?:S\\d{1,3}(?:E\\d{1,4})?|E\\d{1,4})\\b", ""]
+    - name: trim
+  rows:
+    selector: "$:has(tracker:contains(rutracker))"
+    missingAttributeEqualsNoResults: true
+  fields:
+    category_is_tv:
+      selector: types
+      optional: true
+      default: movie
+    category:
+      text: "{{ .Result.category_is_tv }}"
+      filters:
+        - name: re_replace
+          args: ["(?i)^(?!movie).*$", "tvshow"]
+    title:
+      selector: title
+      filters:
+        - name: re_replace
+          args: ["(?i)Сезон:\\s*(\\d+)\\s*/\\s*Серии:\\s*1-(\\d+)\\s*(?:из\\s*|\\()\\2(?!\\d)\\)?", "S$1E1-$2 of $2"]
+        - name: re_replace
+          args: ["(?i)(\\d+)\\s*сезон:\\s*1-(\\d+)\\s*сери[яий]\\s*из\\s*\\2(?!\\d)", "S$1E1-$2 of $2"]
+        - name: re_replace
+          args: ["(?i)Сезон:\\s*(\\d+)\\s*/\\s*Серии:\\s*(\\d+(?:-\\d+)?)\\s*(?:из\\s*|\\()(\\d+)\\)?", "S$1E$2"]
+        - name: re_replace
+          args: ["(?i)(\\d+)\\s*сезон:\\s*(\\d+(?:-\\d+)?)\\s*сери[яий]\\s*из\\s*(\\d+)", "S$1E$2"]
+        - name: re_replace
+          args: ["(?i)Сезон:\\s*(\\d+(?:-\\d+)?)", "S$1"]
+        - name: re_replace
+          args: ["(?i)(\\d+(?:-\\d+)?)\\s*сезоны?", "S$1"]
+    details:
+      selector: url
+    download:
+      selector: magnet
+    size:
+      selector: size
+    seeders:
+      selector: sid
+    leechers:
+      selector: pir
+    date:
+      selector: createTime
+      filters:
+        - name: re_replace
+          args: ["\\..*$", ""]
+        - name: dateparse
+          args: "yyyy-MM-ddTHH:mm:ss"
+    downloadvolumefactor:
+      text: 1
+    uploadvolumefactor:
+      text: 1

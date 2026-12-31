@@ -1,0 +1,86 @@
+---
+id: rudub-web
+name: RuDub (web)
+description: "RuDub release pages, anonymous .torrent download"
+language: ru-RU
+type: public
+encoding: UTF-8
+followredirect: true
+links:
+  - https://ru2.rudub.work/
+
+caps:
+  categorymappings:
+    - {id: tv, cat: TV, desc: TV}
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+
+settings:
+  - name: quality
+    type: select
+    label: Torrent quality
+    default: "1080"
+    options:
+      "1080": 1080p
+      "720": 720p
+
+search:
+  paths:
+    - path: "{{ if .Keywords }}index.php{{ else }}serials/{{ end }}"
+      followredirect: true
+  inputs:
+    do: search
+    subaction: search
+    story: "{{ .Keywords }}"
+  keywordsfilters:
+    - name: re_replace
+      args: ["(?i)\\b(?:S\\d{1,3}(?:E\\d{1,4})?|E\\d{1,4})\\b", ""]
+    - name: trim
+  rows:
+    selector: "div.poster:has(a[data-rr-card]):has(meta[itemprop=seasonNumber])"
+    filters:
+      - name: andmatch
+  fields:
+    category:
+      text: tv
+    name:
+      selector: h3.poster__title
+    season:
+      selector: meta[itemprop=seasonNumber]
+      attribute: content
+    meta:
+      selector: div.poster__meta
+    episodes:
+      selector: div.poster__meta
+      filters:
+        - name: regexp
+          args: "(\\d+)\\s+сери"
+    year:
+      selector: div.poster__meta
+      filters:
+        - name: regexp
+          args: "((?:19|20)\\d{2})"
+    title:
+      text: "{{ .Result.name }} / S{{ .Result.season }}E1-{{ .Result.episodes }} ({{ .Result.year }}) WEBRip {{ .Config.quality }}p RUS RuDub"
+    details:
+      selector: a[data-rr-card]
+      attribute: href
+    cardid:
+      selector: a[data-rr-card]
+      attribute: data-rr-card
+    download:
+      text: "/dl/{{ .Result.cardid }}/{{ .Config.quality }}/"
+    size:
+      text: "2 GB"
+    seeders:
+      text: 1
+    leechers:
+      text: 0
+    date:
+      text: now
+    downloadvolumefactor:
+      text: 0
+    uploadvolumefactor:
+      text: 1
+
