@@ -204,6 +204,21 @@ def episode(m,eid):
  if 'sonarr:%s:%s:%s'%(e.get('seriesId'),e.get('season'),e.get('number')) in notifications.stale_local_media(data.get('metadataUpdated',0)):e['localMedia']=None
  return e
 
+QUICK_OPS=('refresh','watch','watch_all','watch_season','cancel')
+
+def sweep_state(m,now=None):
+ # Temp files left by interrupted writes, and job statuses nobody can still be polling.
+ now=now or time.time()
+ for folder in (m.WORKER_STATE,m.WORKER_STATE/'jobs',m.WORKER_STATE/'release-cache',m.WORKER_STATE/'upgrade-requests'):
+  for path in folder.glob('.*'):
+   try:
+    if re.fullmatch(r'\..+\.[0-9a-f]{16}',path.name) and now-path.lstat().st_mtime>3600:path.unlink()
+   except OSError:pass
+ for path in (m.WORKER_STATE/'jobs').glob('*.json'):
+  try:
+   if now-path.stat().st_mtime>14*86400 and not (m.STATE/'requests'/path.name).exists():path.unlink()
+  except OSError:pass
+
 def submit(m,op,eid,selection):
  if op not in ('refresh','watch','search','download','cancel','watch_all','search_all','watch_season','search_season'):raise ValueError('Unknown operation')
  if not re.fullmatch(r'[0-9]{1,10}',eid) or int(eid)<=0 and op!='refresh':raise ValueError('Invalid episode')
@@ -212,8 +227,10 @@ def submit(m,op,eid,selection):
  for f in files:
   if time.time()-f.stat().st_mtime>7*86400:f.unlink(missing_ok=True)
  files=list(queue.glob('*.json'))
- active=sum(not (m.WORKER_STATE/'jobs'/f.name).exists() for f in files)
- if active>=12:raise UserError('Очередь занята; попробуйте чуть позже')
+ # Quick actions never wait behind downloads, and a bulk order does not use up the limit.
+ quick=op in QUICK_OPS
+ pending=[read(f,{}) for f in files if not (m.WORKER_STATE/'jobs'/f.name).exists()]
+ if sum((x.get('op') in QUICK_OPS)==quick and not x.get('batch') for x in pending)>=(60 if quick else 12):raise UserError('Очередь занята; попробуйте чуть позже')
  key=secrets.token_hex(16);atomic(queue/(key+'.json'),{'op':op,'episode':int(eid),'selection':selection,'created':time.time()});return key
 
 def released_group(m,anchor):
@@ -634,6 +651,15 @@ def _online_import_confirmed(state,before,after):
  old=before.get('episodeFileId');new=after.get('episodeFileId')
  return bool(old and new and old!=new)
 
+def share_staging_folder(folder,library):
+ # A refused group change must not fail the download: keep the folder usable by both roles.
+ gid=os.stat(library).st_gid
+ try:
+  if os.stat(folder).st_gid!=gid:os.chown(folder,-1,gid)
+  os.chmod(folder,0o2770)
+ except OSError as exc:
+  logging.warning('Staging folder group not changed: %s',type(exc).__name__);os.chmod(folder,0o777)
+
 def online_run(m,key,e,series,cands):
  try:
   current=m.api('episode/'+str(e['sonarrId']))
@@ -641,7 +667,7 @@ def online_run(m,key,e,series,cands):
   mp=rt.media_paths();folder=mp['torrent_host']+'/complete/tv/Panel/'+key;os.makedirs(folder,exist_ok=True)
   # Share the staging directory with the media group used by Sonarr, including its setgid bit
   # so files created by the fetcher inherit that group even when the roles have different UIDs.
-  os.chown(folder,-1,os.stat(mp['shows_host']).st_gid);os.chmod(folder,0o2770)
+  share_staging_folder(folder,mp['shows_host'])
   failures=[]
   for cand in cands:
    check_cancelled(m,key,e['id'])
@@ -1302,9 +1328,18 @@ def run(m):
  for path in (m.STATE/'requests').glob('*.json'):
   status=m.WORKER_STATE/'jobs'/path.name
   if read(status,{}).get('state') in ('queued','running'):status.unlink(missing_ok=True)
+ # Watch marks and cancellations keep their own lane so long searches cannot starve them.
+ quick_pool=concurrent.futures.ThreadPoolExecutor(max_workers=1);quick_active={};last_sweep=0
  active={};last_refresh=0;last_monitor=0;last_retry=0;last_daily=0;last_observe=0;last_order=0;last_indexer_check=0;last_duplicate=0;last_library_duplicate=0;last_merge=time.time();merge_pool=concurrent.futures.ThreadPoolExecutor(max_workers=1);merge_future=None
  while True:
   now=time.time()
+  if now-last_sweep>=3600:
+   sweep_state(m,now);last_sweep=now
+  for key,future in list(quick_active.items()):
+   if future.done():
+    try:future.result()
+    except Exception:logging.warning('Episode action failed')
+    quick_active.pop(key,None)
   if now-last_order>=30:
    studio_order.reconcile(m);last_order=now
   if now-last_duplicate>=60 and 'duplicate-source' not in active and len(set(active.values()))<2:
@@ -1332,7 +1367,7 @@ def run(m):
    active['refresh']=POOL.submit(refresh,m);last_refresh=now
   for path in sorted((m.STATE/'requests').glob('*.json')):
    key=path.stem
-   if not re.fullmatch(r'[0-9a-f]{32}',key) or key in active:continue
+   if not re.fullmatch(r'[0-9a-f]{32}',key) or key in active or key in quick_active:continue
    if (m.WORKER_STATE/'jobs'/path.name).exists():continue
    job=read(path,{})
    if set(job)-{'op','episode','selection','created','batch'} or not {'op','episode','selection','created'}<=set(job) or ('batch' in job and (not isinstance(job['batch'],str) or not re.fullmatch(r'[0-9a-f]{32}-[0-9]{1,3}',job['batch']) or job.get('op')!='download' or job.get('selection'))) or job['op'] not in ('refresh','watch','search','download','cancel','watch_all','search_all','watch_season','search_season') or not isinstance(job['episode'],int) or not isinstance(job['selection'],str):report(m,key,'error','Некорректное задание');continue
@@ -1341,6 +1376,7 @@ def run(m):
    cached=read(m.WORKER_STATE/'myshows-episodes.json',{}).get('episodes',{}).get(str(job['episode']),{})
    quick=job['op']=='cancel' or (job['op']=='download' and not job['selection'] and (utcdate(cached.get('airDate')) or 0)>now)
    if quick:process(m,key,job)
+   elif job['op'] in QUICK_OPS:quick_active[key]=quick_pool.submit(process,m,key,job)
    elif len(set(active.values()))<2:
     members=[]
     if job.get('batch'):
