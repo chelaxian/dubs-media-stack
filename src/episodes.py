@@ -1319,6 +1319,20 @@ def monitor(m):
     command=m.api('command','POST',{'name':'ManualImport','files':[imported],'importMode':'copy'});requested['command']=command['id'];requested['importAttempts']=requested.get('importAttempts',0)+1;requested['importAt']=time.time();requested['state']='importing';changed=True;report(m,key,'importing','Серия скачана. Добавляем в Jellyfin через Sonarr')
   if changed:atomic(m.WORKER_STATE/'managed-downloads.json',managed,0o640)
 
+def resume_interrupted(m):
+ # An online transfer lives only in this process: after a restart nobody continues it,
+ # so put its order back in line at once instead of showing a download that is not running.
+ with CACHE_LOCK:
+  scheduled=read(m.WORKER_STATE/'scheduled-downloads.json',{})
+  managed={x['episode']['id'] for entry in read(m.WORKER_STATE/'managed-downloads.json',{}).values() for x in entry.get('episodes',[]) if x.get('state') not in ('done','cancelled')}
+  resumed=0
+  for eid,item in scheduled.items():
+   if int(eid) in managed or result(m,item['job']).get('state') not in ('downloading','importing'):continue
+   item['last']=0;resumed+=1
+   report(m,item['job'],'waiting','Загрузка прервана перезапуском службы; повторяем поиск')
+  if resumed:atomic(m.WORKER_STATE/'scheduled-downloads.json',scheduled,0o640)
+ return resumed
+
 def run(m):
  # The journal (epoch/cursor) must exist before any worker activity so native
  # clients can register against a stable cursor immediately; initialization
@@ -1327,6 +1341,7 @@ def run(m):
  for path in (m.STATE/'requests').glob('*.json'):
   status=m.WORKER_STATE/'jobs'/path.name
   if read(status,{}).get('state') in ('queued','running'):status.unlink(missing_ok=True)
+ resume_interrupted(m)
  # Watch marks and cancellations keep their own lane so long searches cannot starve them.
  quick_pool=concurrent.futures.ThreadPoolExecutor(max_workers=1);quick_active={};last_sweep=0
  active={};last_refresh=0;last_monitor=0;last_retry=0;last_daily=0;last_observe=0;last_order=0;last_indexer_check=0;last_duplicate=0;last_library_duplicate=0;last_merge=time.time();merge_pool=concurrent.futures.ThreadPoolExecutor(max_workers=1);merge_future=None

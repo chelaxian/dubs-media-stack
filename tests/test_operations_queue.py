@@ -41,6 +41,17 @@ class OperationsQueueTests(unittest.TestCase):
             episodes.share_staging_folder(str(folder),'library')
         chmod.assert_called_once_with(str(folder),0o777)
 
+    def test_restart_requeues_only_orphaned_online_downloads(self):
+        jobs={'1':'a'*32,'2':'b'*32,'3':'c'*32}
+        (self.m.WORKER_STATE/'scheduled-downloads.json').write_text(json.dumps({e:{'job':j,'last':100} for e,j in jobs.items()}))
+        (self.m.WORKER_STATE/'managed-downloads.json').write_text(json.dumps({'h':{'episodes':[{'episode':{'id':2},'state':'downloading'}]}}))
+        for eid,state in (('1','downloading'),('2','downloading'),('3','waiting')):
+            episodes.report(self.m,jobs[eid],state,'x')
+        self.assertEqual(1,episodes.resume_interrupted(self.m))
+        saved=json.loads((self.m.WORKER_STATE/'scheduled-downloads.json').read_text())
+        self.assertEqual([0,100,100],[saved[e]['last'] for e in ('1','2','3')])
+        self.assertEqual('waiting',episodes.result(self.m,jobs['1'])['state'])
+
     def test_sweep_removes_only_stale_temp_files(self):
         stale=self.m.WORKER_STATE/'.scheduled-public.json.0123456789abcdef'
         fresh=self.m.WORKER_STATE/'.scheduled-public.json.fedcba9876543210'
