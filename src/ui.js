@@ -398,7 +398,11 @@ function controls(e, text) {
   const task = taskControls(e, box);
   const failed = currentTask(e)?.state === "error";
   if (((_a2 = currentTask(e)) == null ? void 0 : _a2.state) === "done") e.hasFile = true;
-  if (e.future) {
+  const find = node("button", "Найти", "quiet episode-find");
+  find.type = "button";
+  find.disabled = !e.sonarrId;
+  find.addEventListener("click", () => openSearch(e));
+  if (e.future && !e.hasFile) {
     const scheduled = ((_b2 = data == null ? void 0 : data.scheduled) == null ? void 0 : _b2[String(e.id)]) || (!failed && task);
     const plan = node("button", scheduled ? "Запланировано" : "Запланировать", scheduled ? "quiet" : "");
     plan.type = "button";
@@ -406,6 +410,7 @@ function controls(e, text) {
     plan.addEventListener("click", () => downloadEpisode(e, "", plan));
     box.append(plan);
     if (task) box.append(task);
+    box.append(find);
     return box;
   }
   const download = e.hasFile && e.jellyfinUrl ? node("a", "▶ Смотреть", "library-link") : node("button", e.hasFile ? "▶ Смотреть" : "Скачать", e.hasFile ? "library-link" : "");
@@ -421,10 +426,6 @@ function controls(e, text) {
     download.addEventListener("click", () => downloadEpisode(e, "", download));
     if (e.hasFile) download.title = "Jellyfin ещё не сопоставил эпизод. Обновите данные позже";
   }
-  const find = node("button", "Найти", "quiet episode-find");
-  find.type = "button";
-  find.disabled = !e.sonarrId;
-  find.addEventListener("click", () => openSearch(e));
   if (e.hasFile && media && !task) box.classList.add("is-library-ready");
   if (task && !failed && !media) box.classList.add("is-active-download");
   if (!task && !e.hasFile) box.classList.add("is-not-ordered");
@@ -457,7 +458,7 @@ function controls(e, text) {
       toast(error.message);
     }
   });
-  box.append(watched);
+  if (!e.future) box.append(watched);
   return box;
 }
 function duration(sec) {
@@ -542,22 +543,23 @@ async function downloadEpisode(e, selection, button) {
   if (busy.has(e.id)) return;
   busy.add(e.id);
   button.disabled = true;
-  button.textContent = e.future ? "Сохраняем…" : "Отправляем…";
+  const plan = e.future && !selection;
+  button.textContent = plan ? "Сохраняем…" : "Отправляем…";
   try {
     const r = await action("download", e.id, selection);
     (_a2 = data.actions) != null ? _a2 : data.actions = {};
     data.actions[String(e.id)] = { job: r.job, state: "queued", message: "Задание принято" };
-    if (e.future) {
+    if (plan) {
       (_b2 = data.scheduled) != null ? _b2 : data.scheduled = {};
       data.scheduled[String(e.id)] = { job: r.job };
     }
     render();
     if (selection) $("torrent-dialog").close();
-    toast(e.future ? "Запланировано. Поиск начнётся после выхода серии" : "Задание принято. Выполняем поиск раздачи");
+    toast(plan ? "Запланировано. Поиск начнётся после выхода серии" : "Задание принято. Выполняем поиск раздачи");
   } catch (error) {
     toast(error.message);
     button.disabled = false;
-    button.textContent = e.future ? "Запланировать" : "Скачать";
+    button.textContent = plan ? "Запланировать" : "Скачать";
   } finally {
     busy.delete(e.id);
   }
