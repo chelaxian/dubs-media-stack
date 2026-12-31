@@ -656,7 +656,7 @@ def share_staging_folder(folder,library):
  gid=os.stat(library).st_gid
  try:
   if os.stat(folder).st_gid!=gid:os.chown(folder,-1,gid)
-  os.chmod(folder,0o2770)
+  os.chmod(folder,0o775)
  except OSError as exc:
   logging.warning('Staging folder group not changed: %s',type(exc).__name__);os.chmod(folder,0o777)
 
@@ -665,8 +665,7 @@ def online_run(m,key,e,series,cands):
   current=m.api('episode/'+str(e['sonarrId']))
   if current.get('monitored'):m.api('episode/monitor','PUT',{'episodeIds':[e['sonarrId']],'monitored':False})
   mp=rt.media_paths();folder=mp['torrent_host']+'/complete/tv/Panel/'+key;os.makedirs(folder,exist_ok=True)
-  # Share the staging directory with the media group used by Sonarr, including its setgid bit
-  # so files created by the fetcher inherit that group even when the roles have different UIDs.
+  # Sonarr moves the finished file out of here, so its group needs write access to the folder.
   share_staging_folder(folder,mp['shows_host'])
   failures=[]
   for cand in cands:
@@ -678,7 +677,7 @@ def online_run(m,key,e,series,cands):
    try:online_sources.fetch(cand,dest,lambda:check_cancelled(m,key,e['id']))
    except UserError:raise
    except Exception as exc:failures.append(str(exc));continue
-   os.chmod(dest,0o660)
+   os.chmod(dest,0o664)
    path=mp['sonarr_torrents']+'/complete/tv/Panel/'+key+'/'+name
    preview=m.api('manualimport?folder='+urllib.parse.quote(path.rsplit('/',1)[0])+'&filterExistingFiles=false')
    resource=next((x for x in preview if x.get('path')==path),None)

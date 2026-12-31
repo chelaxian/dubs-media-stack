@@ -1,10 +1,11 @@
-import errno,json,os,tempfile,time,unittest
+import errno,json,os,re,tempfile,time,unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import _dubs_env  # noqa: F401
+import _dubs_env
 import episodes
+import studio_order
 
 
 class OperationsQueueTests(unittest.TestCase):
@@ -48,6 +49,16 @@ class OperationsQueueTests(unittest.TestCase):
         os.utime(stale,(time.time()-7200,)*2);os.utime(state,(time.time()-7200,)*2)
         episodes.sweep_state(self.m)
         self.assertEqual([False,True,True],[p.exists() for p in (stale,fresh,state)])
+
+
+class RussianEvidenceTests(unittest.TestCase):
+    def test_known_russian_voice_names_count_only_in_cyrillic_releases(self):
+        payload=studio_order.catchall_payload(json.loads((_dubs_env.REPO/'studios.json').read_text()))
+        pattern=next(s for s in payload['specifications'] if s['name']=='Russian audio title')['fields'][0]['value']
+        self.assertTrue(re.search(pattern,'Прослушка / The Wire / S3E1-12 (2004) BDRip 1080p Fox Crime, Юрий Сербин'))
+        self.assertTrue(re.search(pattern,'Прослушка / The Wire [S03] DVDRip 1001cinema'))
+        self.assertFalse(re.search(pattern,'The Wire S03 ITA FoxCrime 1080p'))
+        self.assertFalse(re.search(pattern,'Прослушка / The Wire [S03] BDRip 1080p'))
 
 
 if __name__=='__main__':
