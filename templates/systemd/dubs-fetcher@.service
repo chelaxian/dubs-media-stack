@@ -40,6 +40,8 @@ RestrictRealtime=yes
 LockPersonality=yes
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @mount @reboot @swap @debug
+# A blocked syscall must fail with EPERM instead of killing the service.
+SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 MemoryMax=1G
 TasksMax=64
